@@ -350,7 +350,7 @@ async function main() {
       ['cube.mtl', await b64('cube.mtl')],
     ])})`);
     const cubeReloaded = await waitForStatus(
-      (t) => /12 triangles/.test(t) && /cube\.mtl/.test(t), 'cube reload', 200,
+      (t) => /^cube\.obj: 12 triangles/.test(t), 'cube reload', 200,
     );
     check(!cubeReloaded.timeout, `cube reload: ${cubeReloaded.text}`);
     const shapeRows = await evaluate("document.querySelectorAll('.shape-name').length");
@@ -421,7 +421,9 @@ async function main() {
       input.dispatchEvent(new Event('change'));
       return true;
     })()`);
-    const pbrLoaded = await waitForStatus((t) => /2 triangles/.test(t) && !t.startsWith('Parsing'), 'materialx load', 200);
+    const pbrLoaded = await waitForStatus(
+      (t) => /^quad\.obj: 2 triangles/.test(t), 'materialx load', 200,
+    );
     check(!pbrLoaded.timeout, `materialx load: ${pbrLoaded.text}`);
     await evaluate("document.getElementById('tab-materials').click()");
     const pbrPanel = await evaluate("document.getElementById('materials').textContent");
@@ -453,8 +455,11 @@ async function main() {
       input.dispatchEvent(new Event('change'));
       return true;
     })()`);
-    const rigLoaded = await waitForStatus((t) => /triangles/.test(t) && !t.startsWith('Parsing'), 'skinning load', 200);
-    check(/2 bones/.test(rigLoaded.text), `skinning status: ${rigLoaded.text}`);
+    const rigLoaded = await waitForStatus(
+      (t) => /^rig\.obj: 2 triangles/.test(t) && /2 bones/.test(t),
+      'skinning load', 200,
+    );
+    check(!rigLoaded.timeout, `skinning status: ${rigLoaded.text}`);
     const bones = await evaluate("Array.from(document.getElementById('bone').options).map((o) => o.textContent)");
     check(bones.length === 3 && bones[1] === 'root' && bones[2] === 'arm', `bone options: ${bones}`);
     const heatBefore = (await client.send('Page.captureScreenshot', { format: 'png' }, sessionId)).data;
