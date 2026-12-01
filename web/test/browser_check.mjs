@@ -477,7 +477,7 @@ async function main() {
       ['cornell', 'cornell_box.obj'],
       ['torus', 'catmark_torus_creases.obj'],
       ['grids', 'subd_grids.obj'],
-      ['skin', 'skin-weight.obj'],
+      ['arm', 'skinned_arm.obj'],
     ]) {
       await evaluate(`(() => { const s = document.getElementById('sample'); s.value = '${key}'; s.dispatchEvent(new Event('change')); return true; })()`);
       const sampleLoaded = await waitForStatus(
@@ -485,6 +485,19 @@ async function main() {
         `sample ${key}`, 200,
       );
       check(!sampleLoaded.timeout, `sample ${key}: ${sampleLoaded.text}`);
+      if (key === 'torus') {
+        for (const [level, tris] of [[1, 256], [2, 1024]]) {
+          await evaluate(`(() => { const s = document.getElementById('subdiv'); s.value = '${level}'; s.dispatchEvent(new Event('change')); return true; })()`);
+          await sleep(200);
+          const list = await evaluate("document.getElementById('shape-list')?.textContent ?? document.body.textContent");
+          check(list.includes(`${tris} tris`), `torus subdiv ${level}: expected ${tris} tris`);
+        }
+        await evaluate("(() => { const s = document.getElementById('subdiv'); s.value = '0'; s.dispatchEvent(new Event('change')); return true; })()");
+      }
+      if (key === 'arm') {
+        const names = await evaluate("Array.from(document.getElementById('bone').options).map((o) => o.textContent).join(',')");
+        check(names === 'Off,shoulder,elbow,wrist' && /3 bones/.test(sampleLoaded.text), `arm joints: ${names}`);
+      }
     }
 
     check(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`);
