@@ -17,10 +17,10 @@ jobs:
     if: false  # tree not yet reformatted; see note above
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v10
         with:
           version: "latest"
 
@@ -36,7 +36,7 @@ jobs:
     name: Build wheels for quick testing
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true  # Optional, use if you use setuptools_scm
@@ -49,7 +49,7 @@ jobs:
           # Restrict to CPython to avoid building unused PyPy wheels.
           CIBW_BUILD: "cp*-manylinux_x86_64"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cibw-wheels-quick
           path: ./wheelhouse/*.whl
@@ -76,15 +76,15 @@ jobs:
             numpy-version: "2.4.2"
     
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v10
         with:
           version: "latest"
 
       - name: Download wheel artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: cibw-wheels-quick
           path: dist
@@ -115,7 +115,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true  # Optional, use if you use setuptools_scm
@@ -133,7 +133,7 @@ jobs:
             CIBW_INHERIT: "skip:append"
             CIBW_SKIP: "*-manylinux_x86_64"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cibw-wheels-main-${{ matrix.os }}-${{ strategy.job-index }}
           path: ./wheelhouse/*.whl
@@ -145,7 +145,7 @@ jobs:
     name: Build ARM64 wheels on Windows
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true  # Optional, use if you use setuptools_scm
@@ -164,7 +164,7 @@ jobs:
             # for this job only.
             CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cibw-wheels-win-arm64
           path: ./wheelhouse/*.whl
@@ -173,7 +173,7 @@ jobs:
     name: Make SDist
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0  # Optional, use if you use setuptools_scm
         fetch-tags: true  # Optional, use if you use setuptools_scm
@@ -181,7 +181,7 @@ jobs:
     - name: Build SDist
       run: pipx run build --sdist
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       with:
         name: cibw-sdist
         path: dist/*.tar.gz
@@ -202,7 +202,7 @@ jobs:
     # alternatively, to publish when a GitHub Release is created, use the following rule:
     # if: github.event_name == 'push' && github.event.action == 'published'
     steps:
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@v8
       with:
         pattern: cibw-*
         path: dist
