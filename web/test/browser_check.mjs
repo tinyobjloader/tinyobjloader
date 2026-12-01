@@ -473,6 +473,20 @@ async function main() {
     check(time !== '0.00s', `timeline did not advance: ${time}`);
     await evaluate("document.getElementById('play').click()");
 
+    for (const [key, file] of [
+      ['cornell', 'cornell_box.obj'],
+      ['torus', 'catmark_torus_creases.obj'],
+      ['grids', 'subd_grids.obj'],
+      ['skin', 'skin-weight.obj'],
+    ]) {
+      await evaluate(`(() => { const s = document.getElementById('sample'); s.value = '${key}'; s.dispatchEvent(new Event('change')); return true; })()`);
+      const sampleLoaded = await waitForStatus(
+        (t, k) => k !== 'error' && t.startsWith(`${file}: `) && /\d+ triangles/.test(t),
+        `sample ${key}`, 200,
+      );
+      check(!sampleLoaded.timeout, `sample ${key}: ${sampleLoaded.text}`);
+    }
+
     check(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`);
     check(exceptions.length === 0, `page exceptions: ${exceptions.join(' | ')}`);
 
