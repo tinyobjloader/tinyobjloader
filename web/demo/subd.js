@@ -63,187 +63,201 @@ export function parseSubdTags(lines = []) {
   return info;
 }
 
-function isSharpEdge(idA, idB, tags) {
-  const sharpness = tags.creaseMap.get(`${Math.min(idA, idB)}-${Math.max(idA, idB)}`);
-  return Number.isFinite(sharpness) && sharpness >= 10;
-}
+const edgeKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
 export function subdivideShape(shape, levels, maxTriangles = 2_000_000) {
   const tags = parseSubdTags(shape.tagLines);
+  let state = { creases: tags.creaseMap, corners: tags.cornerSet };
   let result = shape;
   for (let i = 0; i < levels; i++) {
     if (result.triangleCount * 4 > maxTriangles) break;
-    result = subdivideOnce(result, tags);
+    ({ shape: result, state } = subdivideOnce(result, state));
   }
   return result;
 }
 
-function buildLocal(shape, group) {
+function weld(shape) {
   const lookup = new Map();
-  const positions = [];
   const ids = [];
+  const attrs = [];
   const skins = [];
   const triangles = [];
-  for (let tri = group.start; tri < group.start + group.count; tri++) {
+  for (let tri = 0; tri < shape.triangleCount; tri++) {
     const local = [];
     for (let k = 0; k < 3; k++) {
       const corner = tri * 3 + k;
       const id = shape.cornerVertices[corner];
       let index = lookup.get(id);
       if (index === undefined) {
-        index = positions.length;
+        index = ids.length;
         lookup.set(id, index);
         ids.push(id);
-        positions.push(
-          shape.vertices.slice(corner * STRIDE, (corner + 1) * STRIDE),
-        );
+        attrs.push(shape.vertices.slice(corner * STRIDE, (corner + 1) * STRIDE));
         skins.push(
-          shape.cornerSkin
-            ? shape.cornerSkin.slice(corner * 8, corner * 8 + 8)
-            : new Float32Array(8),
+          shape.cornerSkin ? shape.cornerSkin.slice(corner * 8, corner * 8 + 8) : null,
         );
       }
       local.push(index);
     }
     triangles.push(local);
   }
-  return { positions, ids, skins, triangles };
+  return { ids, attrs, skins, triangles };
 }
 
-function averageSkin(skins, indices) {
-  const out = new Float32Array(8);
-  for (const index of indices) {
-    for (let k = 0; k < 8; k++) out[k] += skins[index][k] / indices.length;
+function mixSkin(entries) {
+  const weights = new Map();
+  for (const [skin, factor] of entries) {
+    if (!skin) return null;
+    for (let j = 0; j < 4; j++) {
+      const w = skin[4 + j] * factor;
+      if (w > 0) weights.set(skin[j], (weights.get(skin[j]) || 0) + w);
+    }
   }
-  // The first four slots are joint ids (integers), the last four are weights.
-  let total = 0;
-  for (let k = 4; k < 8; k++) total += out[k];
-  if (total > 0) for (let k = 4; k < 8; k++) out[k] /= total;
+  const top = [...weights].sort((x, y) => y[1] - x[1]).slice(0, 4);
+  const total = top.reduce((n, [, w]) => n + w, 0);
+  const out = new Float32Array(8);
+  top.forEach(([joint, w], j) => {
+    out[j] = joint;
+    out[4 + j] = total > 0 ? w / total : 0;
+  });
   return out;
 }
 
-function subdivideOnce(shape, tags) {
-  const outVertices = new Float32Array(shape.triangleCount * 4 * 3 * STRIDE);
-  const outCorners = new Uint32Array(shape.triangleCount * 4 * 3);
-  const outSkin = shape.cornerSkin
-    ? new Float32Array(shape.triangleCount * 4 * 3 * 8)
-    : null;
-  const outGroups = [];
-  let outTri = 0;
+function combine(terms) {
+  const out = new Float32Array(STRIDE);
+  for (const [attr, factor] of terms) {
+    for (let k = 0; k < STRIDE; k++) out[k] += attr[k] * factor;
+  }
+  return normalizeNormal(out);
+}
 
-  const emit = (tri, attrs, ids, skins) => {
+function lerp(a, b, t) {
+  return combine([[a, 1 - t], [b, t]]);
+}
+
+/**
+ * One Loop step on the welded mesh. Edge sharpness follows the semi-sharp
+ * rule: a sharpness s >= 1 refines as a crease and its children carry s - 1;
+ * 0 < s < 1 blends between the smooth and crease rules. Boundary edges are
+ * infinitely sharp. Children get fresh ids so the next level welds correctly.
+ */
+function subdivideOnce(shape, state) {
+  const { ids, attrs, skins, triangles } = weld(shape);
+  const nv = ids.length;
+  const neighbors = attrs.map(() => new Set());
+  const edges = new Map();
+  for (const tri of triangles) {
     for (let k = 0; k < 3; k++) {
-      const dst = tri * 3 + k;
-      outVertices.set(attrs[k], dst * STRIDE);
-      outCorners[dst] = ids[k];
-      if (outSkin && skins) outSkin.set(skins[k], dst * 8);
+      const a = tri[k];
+      const b = tri[(k + 1) % 3];
+      const key = edgeKey(a, b);
+      let edge = edges.get(key);
+      if (!edge) {
+        edge = { a, b, opposite: [], index: edges.size };
+        edges.set(key, edge);
+      }
+      edge.opposite.push(tri[(k + 2) % 3]);
+      neighbors[a].add(b);
+      neighbors[b].add(a);
     }
+  }
+  for (const edge of edges.values()) {
+    edge.sharpness =
+      edge.opposite.length !== 2
+        ? Infinity
+        : state.creases.get(edgeKey(ids[edge.a], ids[edge.b])) || 0;
+  }
+  const edgeOf = (a, b) => edges.get(edgeKey(a, b));
+
+  const vertexPoints = attrs.map((attr, v) => {
+    const adjacent = [...neighbors[v]];
+    if (!adjacent.length) return attr.slice();
+    const n = adjacent.length;
+    const beta = n === 3 ? 3 / 16 : 3 / (8 * n);
+    const smooth = combine([[attr, 1 - n * beta], ...adjacent.map((o) => [attrs[o], beta])]);
+    const sharp = adjacent.filter((o) => edgeOf(v, o).sharpness > 0);
+    if (state.corners.has(ids[v]) || sharp.length > 2) return attr.slice();
+    if (sharp.length < 2) return smooth;
+    const crease = combine([[attr, 0.75], [attrs[sharp[0]], 0.125], [attrs[sharp[1]], 0.125]]);
+    const s = Math.min(
+      1,
+      (Math.min(edgeOf(v, sharp[0]).sharpness, 10) + Math.min(edgeOf(v, sharp[1]).sharpness, 10)) / 2,
+    );
+    return s >= 1 ? crease : lerp(smooth, crease, s);
+  });
+
+  const edgePoints = [];
+  const edgeSkins = [];
+  for (const edge of edges.values()) {
+    const mid = combine([[attrs[edge.a], 0.5], [attrs[edge.b], 0.5]]);
+    let point = mid;
+    if (edge.sharpness < 1) {
+      const smooth = combine([
+        [attrs[edge.a], 0.375],
+        [attrs[edge.b], 0.375],
+        [attrs[edge.opposite[0]], 0.125],
+        [attrs[edge.opposite[1]], 0.125],
+      ]);
+      point = edge.sharpness > 0 ? lerp(smooth, mid, edge.sharpness) : smooth;
+    }
+    edgePoints[edge.index] = point;
+    edgeSkins[edge.index] = mixSkin([[skins[edge.a], 0.5], [skins[edge.b], 0.5]]);
+  }
+
+  const creases = new Map();
+  const corners = new Set();
+  for (const v of state.corners) {
+    const index = ids.indexOf(v);
+    if (index >= 0) corners.add(index);
+  }
+  for (const edge of edges.values()) {
+    const child = edge.sharpness - 1;
+    if (child > 0 && Number.isFinite(child)) {
+      creases.set(edgeKey(edge.a, nv + edge.index), child);
+      creases.set(edgeKey(edge.b, nv + edge.index), child);
+    }
+  }
+
+  const triCount = shape.triangleCount * 4;
+  const outVertices = new Float32Array(triCount * 3 * STRIDE);
+  const outCorners = new Uint32Array(triCount * 3);
+  const outSkin = shape.cornerSkin ? new Float32Array(triCount * 3 * 8) : null;
+  let outTri = 0;
+  const point = (v) => (v < nv ? vertexPoints[v] : edgePoints[v - nv]);
+  const skinOf = (v) => (v < nv ? skins[v] : edgeSkins[v - nv]);
+  const emit = (verts) => {
+    verts.forEach((v, k) => {
+      const dst = outTri * 3 + k;
+      outVertices.set(point(v), dst * STRIDE);
+      outCorners[dst] = v;
+      const skin = skinOf(v);
+      if (outSkin && skin) outSkin.set(skin, dst * 8);
+    });
+    outTri++;
   };
 
-  for (const group of shape.groups) {
-    const { positions, ids, skins, triangles } = buildLocal(shape, group);
+  const groups = shape.groups.map((group) => {
     const start = outTri;
-    if (!triangles.length) {
-      outGroups.push({ ...group, start, count: 0 });
-      continue;
+    for (let tri = group.start; tri < group.start + group.count; tri++) {
+      const [a, b, c] = triangles[tri];
+      const ab = nv + edgeOf(a, b).index;
+      const bc = nv + edgeOf(b, c).index;
+      const ca = nv + edgeOf(c, a).index;
+      emit([a, ab, ca]);
+      emit([ab, b, bc]);
+      emit([ca, bc, c]);
+      emit([ab, bc, ca]);
     }
-
-    const neighbors = positions.map(() => new Set());
-    const edges = new Map();
-    for (const [face, tri] of triangles.entries()) {
-      for (const [a, b] of [
-        [tri[0], tri[1]],
-        [tri[1], tri[2]],
-        [tri[2], tri[0]],
-      ]) {
-        const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
-        let edge = edges.get(key);
-        if (!edge) {
-          edge = { a: Math.min(a, b), b: Math.max(a, b), faces: [], opposite: [] };
-          edges.set(key, edge);
-        }
-        edge.faces.push(face);
-        edge.opposite.push(tri.find((v) => v !== a && v !== b));
-        neighbors[a].add(b);
-        neighbors[b].add(a);
-      }
-    }
-
-    const boundary = positions.map(() => false);
-    for (const edge of edges.values()) {
-      if (edge.faces.length === 1) {
-        boundary[edge.a] = true;
-        boundary[edge.b] = true;
-      }
-    }
-
-    const updated = positions.map((position, vertex) => {
-      const adjacent = neighbors[vertex];
-      const sharpCorner =
-        tags.cornerSet.has(ids[vertex]) ||
-        [...adjacent].every((other) => isSharpEdge(ids[vertex], ids[other], tags));
-      if (!adjacent.size || sharpCorner) return position.slice();
-      const beta = (boundary[vertex] ? 0.125 : 0.375) / adjacent.size;
-      const resultAttr = new Float32Array(STRIDE);
-      for (let k = 0; k < STRIDE; k++) resultAttr[k] = position[k] * (1 - adjacent.size * beta);
-      for (const other of adjacent) {
-        for (let k = 0; k < STRIDE; k++) resultAttr[k] += positions[other][k] * beta;
-      }
-      return normalizeNormal(resultAttr);
-    });
-
-    const edgePoints = new Map();
-    const edgeSkins = new Map();
-    for (const [key, edge] of edges) {
-      const point = new Float32Array(STRIDE);
-      const sharp = edge.faces.length === 1 || isSharpEdge(ids[edge.a], ids[edge.b], tags);
-      if (sharp) {
-        for (let k = 0; k < STRIDE; k++) {
-          point[k] = (positions[edge.a][k] + positions[edge.b][k]) * 0.5;
-        }
-      } else {
-        const o0 = positions[edge.opposite[0]];
-        const o1 = positions[edge.opposite[1]];
-        for (let k = 0; k < STRIDE; k++) {
-          point[k] =
-            0.375 * (positions[edge.a][k] + positions[edge.b][k]) +
-            0.125 * (o0[k] + o1[k]);
-        }
-      }
-      edgePoints.set(key, normalizeNormal(point));
-      if (outSkin) {
-        edgeSkins.set(key, averageSkin(skins, [edge.a, edge.b]));
-      }
-    }
-    const edgePoint = (a, b) => edgePoints.get(`${Math.min(a, b)}-${Math.max(a, b)}`);
-    const edgeSkin = (a, b) => edgeSkins.get(`${Math.min(a, b)}-${Math.max(a, b)}`);
-
-    for (const tri of triangles) {
-      const [a, b, c] = tri;
-      const ab = edgePoint(a, b);
-      const bc = edgePoint(b, c);
-      const ca = edgePoint(a, c);
-      const skinAB = edgeSkin?.(a, b);
-      const skinBC = edgeSkin?.(b, c);
-      const skinCA = edgeSkin?.(a, c);
-      const emitTri = (attrs, origins, skinAttrs) =>
-        emit(outTri, attrs, origins, skinAttrs);
-      emitTri([updated[a], ab, ca], [ids[a], ids[a], ids[a]], [skins[a], skinAB, skinCA]);
-      emitTri([ab, updated[b], bc], [ids[a], ids[b], ids[b]], [skinAB, skins[b], skinBC]);
-      emitTri([ca, bc, updated[c]], [ids[a], ids[b], ids[c]], [skinCA, skinBC, skins[c]]);
-      emitTri([ab, bc, ca], [ids[a], ids[b], ids[a]], [skinAB, skinBC, skinCA]);
-      outTri += 4;
-    }
-    outGroups.push({ ...group, start, count: outTri - start });
-  }
+    return { ...group, start, count: outTri - start };
+  });
 
   const result = {
     ...shape,
     vertices: outVertices,
     cornerVertices: outCorners,
     triangleCount: outTri,
-    groups: outGroups,
+    groups,
   };
   if (shape.cornerSkin) result.cornerSkin = outSkin;
-  return result;
+  return { shape: result, state: { creases, corners } };
 }

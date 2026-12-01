@@ -485,6 +485,15 @@ async function main() {
         `sample ${key}`, 200,
       );
       check(!sampleLoaded.timeout, `sample ${key}: ${sampleLoaded.text}`);
+      if (key === 'torus') {
+        for (const [level, tris] of [[1, 256], [2, 1024]]) {
+          await evaluate(`(() => { const s = document.getElementById('subdiv'); s.value = '${level}'; s.dispatchEvent(new Event('change')); return true; })()`);
+          await sleep(200);
+          const list = await evaluate("document.getElementById('shape-list')?.textContent ?? document.body.textContent");
+          check(list.includes(`${tris} tris`), `torus subdiv ${level}: expected ${tris} tris`);
+        }
+        await evaluate("(() => { const s = document.getElementById('subdiv'); s.value = '0'; s.dispatchEvent(new Event('change')); return true; })()");
+      }
     }
 
     check(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`);

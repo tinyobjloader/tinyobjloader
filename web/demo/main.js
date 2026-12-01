@@ -334,8 +334,19 @@ function parseSkeleton(lines) {
 }
 
 function buildSkinData(model) {
-  if (!model.skinWeights?.length || !model.skelLines?.length) return null;
-  const joints = parseSkeleton(model.skelLines);
+  if (!model.skinWeights?.length) return null;
+  let joints = parseSkeleton(model.skelLines || []);
+  if (!joints.length) {
+    // Weights without a skeleton: one placeholder joint per referenced id,
+    // so the weight heatmap still works.
+    const count = 1 + Math.max(
+      ...model.skinWeights.flatMap((w) => w.joints.map((j) => j.id)),
+    );
+    if (!(count > 0)) return null;
+    joints = Array.from({ length: count }, (_, i) => ({
+      name: `joint ${i}`, parentName: null, parent: -1, bind: null, rest: null,
+    }));
+  }
   if (!joints.length) return null;
   const bones = joints.map((joint) => {
     const bone = new THREE.Bone();
@@ -396,6 +407,17 @@ function attachSkinAttributes(geometry, shape) {
       weights[c * 4 + j] = source[c * 8 + 4 + j];
     }
   }
+  // Three.js collapses a vertex with all-zero weights to the origin; bind
+  // unweighted corners rigidly to joint 0 instead (the heatmap still uses
+  // the authored weights).
+  geometry.userData.authoredWeights = weights.slice();
+  for (let c = 0; c < corners; c++) {
+    const w = weights.subarray(c * 4, c * 4 + 4);
+    if (!(w[0] + w[1] + w[2] + w[3] > 0)) {
+      indices.fill(0, c * 4, c * 4 + 4);
+      w.set([1, 0, 0, 0]);
+    }
+  }
   geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
   geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
 }
@@ -410,7 +432,7 @@ function applyHeatmap() {
       continue;
     }
     const ia = geometry.getAttribute('skinIndex').array;
-    const wa = geometry.getAttribute('skinWeight').array;
+    const wa = geometry.userData.authoredWeights || geometry.getAttribute('skinWeight').array;
     const colors = new Float32Array((ia.length / 4) * 3);
     for (let c = 0; c < colors.length / 3; c++) {
       let weight = 0;
@@ -975,7 +997,6 @@ function rebuildSubdivision() {
   applyShading();
   applyHeatmap();
   applyPose();
-  frame(group);
   renderPanel(model);
 }
 
@@ -1048,7 +1069,7 @@ async function showModel(objFile, mtl, extra) {
   applyHeatmap();
   applyPose();
   if (subdivLevel > 0) rebuildSubdivision();
-  else frame(group);
+  frame(current);
   renderPanel(model);
 
   const triangles = model.shapes.reduce((n, s) => n + s.triangleCount, 0);
