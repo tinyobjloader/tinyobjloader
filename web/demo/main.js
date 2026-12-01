@@ -1216,9 +1216,9 @@ const SAMPLES = {
   ],
   torus: [[new URL('./samples/catmark_torus_creases.obj', import.meta.url).href, 'catmark_torus_creases.obj']],
   grids: [[new URL('./samples/subd_grids.obj', import.meta.url).href, 'subd_grids.obj']],
-  skin: [
-    [new URL('./samples/skin-weight.obj', import.meta.url).href, 'skin-weight.obj'],
-    [new URL('./samples/cube.mtl', import.meta.url).href, 'cube.mtl'],
+  arm: [
+    [new URL('./samples/skinned_arm.obj', import.meta.url).href, 'skinned_arm.obj'],
+    [new URL('./samples/skinned_arm.anim.json', import.meta.url).href, 'skinned_arm.anim.json'],
   ],
 };
 
