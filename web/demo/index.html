@@ -337,6 +337,13 @@
       <span>C11 loader → WebAssembly</span>
       <button id="pick" type="button">Choose .obj</button>
       <button id="pick-folder" type="button">Choose folder</button>
+      <select id="sample" title="Load a sample model">
+        <option value="">Samples…</option>
+        <option value="cornell">Cornell box</option>
+        <option value="torus">Creased torus (subd)</option>
+        <option value="grids">Subdivision grids</option>
+        <option value="skin">Skin-weighted cube</option>
+      </select>
       <input id="files" type="file" accept=".obj,.mtl,.png,.jpg,.jpeg,.webp,.gif,.bmp" multiple hidden />
       <input id="folder" type="file" webkitdirectory directory multiple hidden />
     </header>

@@ -19,6 +19,7 @@ const canvas = document.getElementById('view');
 const status = document.getElementById('status');
 const pick = document.getElementById('pick');
 const pickFolder = document.getElementById('pick-folder');
+const sampleSelect = document.getElementById('sample');
 const files = document.getElementById('files');
 const folder = document.getElementById('folder');
 const dropzone = document.getElementById('dropzone');
@@ -1186,6 +1187,37 @@ window.addEventListener('drop', (event) => {
 
 pick.addEventListener('click', () => files.click());
 pickFolder.addEventListener('click', () => folder.click());
+
+const SAMPLES = {
+  cornell: [
+    [new URL('./samples/cornell_box.obj', import.meta.url).href, 'cornell_box.obj'],
+    [new URL('./samples/cornell_box.mtl', import.meta.url).href, 'cornell_box.mtl'],
+  ],
+  torus: [[new URL('./samples/catmark_torus_creases.obj', import.meta.url).href, 'catmark_torus_creases.obj']],
+  grids: [[new URL('./samples/subd_grids.obj', import.meta.url).href, 'subd_grids.obj']],
+  skin: [
+    [new URL('./samples/skin-weight.obj', import.meta.url).href, 'skin-weight.obj'],
+    [new URL('./samples/cube.mtl', import.meta.url).href, 'cube.mtl'],
+  ],
+};
+
+sampleSelect.addEventListener('change', async () => {
+  const key = sampleSelect.value;
+  if (!SAMPLES[key]) return;
+  try {
+    const files = await Promise.all(
+      SAMPLES[key].map(async ([url, name]) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return new File([await response.blob()], name);
+      }),
+    );
+    await handleFiles(files);
+  } catch (error) {
+    setStatus(`Failed to load sample: ${error.message}`, 'error');
+  }
+  sampleSelect.value = '';
+});
 files.addEventListener('change', () => {
   if (files.files?.length) handleFiles(files.files);
   files.value = '';
@@ -1577,6 +1609,7 @@ function setupEnvmap() {
 function disableUi(reason) {
   pick.disabled = true;
   pickFolder.disabled = true;
+  sampleSelect.disabled = true;
   resetButton.disabled = true;
   dropzone.textContent = reason;
   setStatus(reason, 'error');
