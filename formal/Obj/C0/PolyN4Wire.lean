@@ -126,7 +126,7 @@ theorem poly_n4wire_branch
         .f64 p6, .f64 p7, .f64 p8, .f64 p9, .f64 p10, .f64 p11] := by
     simp [n4TopFunc, readArgs, hlocE, h0, h1, h2, h30, h10, h11, h12, h13,
       h14, h15, h16, h17, h40, h41f, h42, h43, h44, h45, h46, h47, h48, h49, h50, h51]
-  obtain ⟨sB, hCall, OB, KB, RB, hOf, hKf, hRf⟩ :=
+  obtain ⟨sB, hCall, hOf, hKf, hRf⟩ :=
     n4_full_call sE ob oo kb ko rb rof O K R k eps
       q0 q1 q2 q3 q4 q5 q6 q7 p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11
       (by rw [hlocE _ (by decide) (by decide) (by decide) (by decide)]; exact h0) (by rw [hlocE _ (by decide) (by decide) (by decide) (by decide)]; exact h1) (by rw [hlocE _ (by decide) (by decide) (by decide) (by decide)]; exact h2)
@@ -154,6 +154,6 @@ theorem poly_n4wire_branch
   have hbody3 : BlockRunsCall polyTopN4WireProg sE polyTopN4WireFunc 3 (.ret none) sB := by
     exact BlockRunsCall.ret (RunsCall.step hCall'
       (RunsCall.stop (rest := []) hret (by simp)))
-  exact ⟨sB, BlockRunsCall.jump hD1 (BlockRunsCall.jump hD2 hbody3), OB, KB, RB, hOf, hKf, hRf⟩
+  exact ⟨sB, BlockRunsCall.jump hD1 (BlockRunsCall.jump hD2 hbody3), _, _, _, hOf, hKf, hRf⟩
 
 end Obj.C0

@@ -205,6 +205,11 @@ def evalFBin (t : FloatTy) (op : BinOp) : Val → Val → Res Val
       | _ => .ub
   | _, _ => .ub
 
+def evalFma : Val → Val → Val → Res Val
+  | .f64 x, .f64 y, .f64 z =>
+      .ok (.f64 (f64Bits (Float.fma (f64Of x) (f64Of y) (f64Of z))))
+  | _, _, _ => .ub
+
 def evalFUn (t : FloatTy) (op : UnOp) : Val → Res Val
   | .f64 x =>
       let x := f64Of x
@@ -269,6 +274,10 @@ inductive StepF : Prog → State → Instr → Outcome → State → Prop where
   | fcast {p s dst t src va v} (ha : s.locals src = some va)
       (hv : Memory.evalFCast t va = .ok v) :
       StepF p s (.fcast dst t src) .normal { s with locals := s.locals.upd dst v }
+  | ffma {p s dst a b c va vb vc v} (ha : s.locals a = some va)
+      (hb : s.locals b = some vb) (hc : s.locals c = some vc)
+      (hv : Memory.evalFma va vb vc = .ok v) :
+      StepF p s (.ffma dst a b c) .normal { s with locals := s.locals.upd dst v }
   | jump {p s target} : StepF p s (.jump target) (.jump target) s
   | branch {p s cond ifTrue ifFalse v b}
       (hv : s.locals cond = some v) (hb : Memory.truthy v = .ok b) :

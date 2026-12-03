@@ -107,7 +107,7 @@ theorem ear_mem_finish_step
     change StepCall earMemLoopProg u5
       (.call none 8 #[0, 1, 20, 21, 22]) .normal w1
     exact stepCall_weaken_append (p := prog)
-      (q := #[fanStepFunc, earClipStepFunc, earOneIterFunc, earMemLoopFunc, orient2dFunc, earFlatDecisionFunc, p2dPointFunc]) hEmit
+      (q := #[fanStepFunc, earClipStepFunc, earOneIterFunc, earMemLoopFunc, orient2dFunc, earFlatDecisionFunc, p2dPointFunc, setReflexFunc, epsScaleFunc]) hEmit
   have hret : StepCall earMemLoopProg w1 (.ret none) (.ret none) w1 :=
     StepCall.lift StepF.retNone
   have hrun : BlockRunsCall earMemLoopProg s earMemLoopFunc 2 (.ret none) w1 := by

@@ -9,6 +9,13 @@ set_option linter.unusedVariables false
 namespace Obj.C0
 open Obj.C0.Gen
 
+/-! **Not the canonical top level.**  `unifiedProg` / `polyTopUFunc` is a second,
+renumbered-fid layout kept as an independent cross-check (it proves the exact
+n = 3 output, `poly_top_3U`) and as the home of the shared helpers
+`getFunc_append_shift` / `getFunc_append_left`.  It has no n >= 5 branch.  The
+canonical single-entry top level is `poly_top_refines_single` over
+`polyTopProgAll` / `polyTopFuncAll` (`PolyTopAll.lean`). -/
+
 theorem getFunc_append_shift {p q : Prog} {f : Nat} {fn : Func}
     (hf : q.getFunc f = some fn) : (p ++ q).getFunc (p.size + f) = some fn := by
   rw [Prog.getFunc] at hf ⊢
@@ -104,8 +111,8 @@ theorem n3CallableU_getFunc :
 
 theorem tail_run2d_getFunc : unifiedTail.getFunc fid_run2dTop = some run2dTopFunc := by
   apply getFunc_append_left
-  · simp [fid_run2dTop, run2dFullProg]
-  · simp [fid_run2dTop, run2dFullProg, Prog.getFunc]
+  · simp [fid_run2dTop, run2dFullProg, run2dScanProg, fid_run2dTopScan, fid_fanTopScan, blockedScanProg, pointInTriProg, earMemLoopProg, earOneIterProg, earClipStepProg]
+  · exact fid_run2dTop_scan_correct
 
 theorem tail_polyTop_getFunc :
     unifiedTail.getFunc (run2dFullProg.size + 1) = some polyTopUFunc := by
@@ -219,12 +226,12 @@ theorem orient2d_full_call_summaryU (s : State) (dst r0 r1 r2 r3 r4 r5 : Reg)
       { s with locals := s.locals.upd dst (.f64 (orient2d a0 a1 b0 b1 c0 c1)) } := by
   let vs : Array Val := #[.f64 a0, .f64 a1, .f64 b0, .f64 b1, .f64 c0, .f64 c1]
   let frame : State := ⟨frameLocals orient2dFunc.params vs, s.mem, s.ro⟩
-  have hf0 : frame.locals 0 = some (.f64 a0) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf1 : frame.locals 1 = some (.f64 a1) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf2 : frame.locals 2 = some (.f64 b0) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf3 : frame.locals 3 = some (.f64 b1) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf4 : frame.locals 4 = some (.f64 c0) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf5 : frame.locals 5 = some (.f64 c1) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf0 : frame.locals 0 = some (.f64 a0) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf1 : frame.locals 1 = some (.f64 a1) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf2 : frame.locals 2 = some (.f64 b0) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf3 : frame.locals 3 = some (.f64 b1) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf4 : frame.locals 4 = some (.f64 c0) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf5 : frame.locals 5 = some (.f64 c1) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
   obtain ⟨sF, hrun, hmem⟩ := orient2d_refines frame a0 a1 b0 b1 c0 c1 hf0 hf1 hf2 hf3 hf4 hf5
   have hrun2 : BlockRunsCall unifiedProg frame orient2dFunc 0
       (.ret (some (.f64 (orient2d a0 a1 b0 b1 c0 c1)))) sF :=
@@ -1304,5 +1311,61 @@ theorem poly_top_unified_small (s : State) (n : Nat)
         hO hK hR hload hb0 hb1 hb2 hb0' hb1' hb2' hbk hk1lt hRoff
         hd0 hd1 ht hneOK hneOR hneKR hn4 hro
     exact ⟨4, sF, hrun, ⟨fun h => by omega, fun _ => rfl⟩, ⟨OB, KB, RB, hOf, hKf, hRf⟩, hroF⟩
+
+theorem unified_dispatch_lt3 (s : State) (n : Nat)
+    (h30 : s.locals 30 = some (.int IntTy.u32 n)) (hn : n < 3) :
+    ∃ sD, RunsCall unifiedProg s (polyTopUFunc.block 0) (.jump 1) sD ∧
+      sD.mem = s.mem ∧ sD.ro = s.ro ∧ sD.locals 30 = s.locals 30 ∧
+      (∀ r, r ≠ 20 → r ≠ 21 → r ≠ 22 → r ≠ 23 → r ≠ 24 → r ≠ 25 →
+        sD.locals r = s.locals r) := by
+  let u1 := { s with locals := s.locals.upd 20 (.int IntTy.u32 3) }
+  have hc : StepCall unifiedProg s (.const 20 (.int IntTy.u32 3)) .normal u1 :=
+    StepCall.lift StepF.const
+  let u2 := { u1 with locals := u1.locals.upd 21 (.int IntTy.i32 1) }
+  have hlt : StepCall unifiedProg u1 (.bin 21 .lt (some IntTy.u32) 30 20) .normal u2 := by
+    apply StepCall.lift
+    apply StepF.bin (va := .int IntTy.u32 n) (vb := .int IntTy.u32 3) (v := .int IntTy.i32 1)
+    · simpa [u2, u1, Locals.upd] using h30
+    · rfl
+    · simp [Memory.evalBin, Memory.fcmp, Memory.boolVal, IntTy.toInt, IntTy.u32, hn] <;> omega
+  have hbr : StepCall unifiedProg u2 (.branch 21 1 2) (.jump 1) u2 := by
+    apply StepCall.lift
+    apply StepF.branch (v := .int IntTy.i32 1) (b := true)
+    · rfl
+    · simp [Memory.truthy]
+  exact ⟨u2, RunsCall.step hc (RunsCall.step hlt
+    (RunsCall.stop (rest := []) hbr (by simp))), rfl, rfl, rfl,
+    (by intro r h20 h21 h22 h23 h24 h25; simp [u2, u1, Locals.upd, h20, h21, h22, h23, h24, h25])⟩
+
+
+
+/-! `run2dTopFunc`'s internal calls to `fid_fanTop`/`fid_earTop` misroute in
+`unifiedProg`; shifted targets resolve to the appended copies. No renumbering
+of `fanLoop`/`earMemLoopFunc` is needed because `run2dFullProg` sits at
+`projOffset`. -/
+
+def projOffset : Nat := n4CallableProg.size + n3CallableProgU.size
+def fid_fanTopU : Nat := projOffset + fid_fanTop
+def fid_earTopU : Nat := projOffset + fid_earTop
+
+theorem fid_fanTopU_correct : unifiedProg.getFunc fid_fanTopU = some fanLoop := by
+  have h0 : run2dFullProg.getFunc fid_fanTop = some fanLoop := by
+    simp [run2dFullProg, fid_fanTop, Prog.getFunc, run2dScanProg, fid_run2dTopScan, fid_fanTopScan, blockedScanProg, pointInTriProg, earMemLoopProg, earOneIterProg, earClipStepProg]
+  have h1 : unifiedTail.getFunc fid_fanTop = some fanLoop :=
+    getFunc_append_left (by simp [fid_fanTop, run2dFullProg, run2dScanProg, fid_run2dTopScan, fid_fanTopScan, blockedScanProg, pointInTriProg, earMemLoopProg, earOneIterProg, earClipStepProg]) h0
+  have h2 : (n3CallableProgU ++ unifiedTail).getFunc
+      (n3CallableProgU.size + fid_fanTop) = some fanLoop := getFunc_append_shift h1
+  have h3 := getFunc_append_shift (p := n4CallableProg) h2
+  simpa [unifiedProg, fid_fanTopU, projOffset, Nat.add_assoc] using h3
+
+theorem fid_earTopU_correct : unifiedProg.getFunc fid_earTopU = some earMemLoopFunc := by
+  have h0 : run2dFullProg.getFunc fid_earTop = some earMemLoopFunc := by
+    simp [run2dFullProg, fid_earTop, Prog.getFunc, run2dScanProg, fid_run2dTopScan, fid_fanTopScan, blockedScanProg, pointInTriProg, earMemLoopProg, earOneIterProg, earClipStepProg]
+  have h1 : unifiedTail.getFunc fid_earTop = some earMemLoopFunc :=
+    getFunc_append_left (by simp [fid_earTop, run2dFullProg, run2dScanProg, fid_run2dTopScan, fid_fanTopScan, blockedScanProg, pointInTriProg, earMemLoopProg, earOneIterProg, earClipStepProg]) h0
+  have h2 : (n3CallableProgU ++ unifiedTail).getFunc
+      (n3CallableProgU.size + fid_earTop) = some earMemLoopFunc := getFunc_append_shift h1
+  have h3 := getFunc_append_shift (p := n4CallableProg) h2
+  simpa [unifiedProg, fid_earTopU, projOffset, Nat.add_assoc] using h3
 
 end Obj.C0

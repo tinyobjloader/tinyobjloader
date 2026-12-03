@@ -1,4 +1,4 @@
-import Obj.C0.Run2dFull
+import Obj.C0.Run2dScanPublic
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false

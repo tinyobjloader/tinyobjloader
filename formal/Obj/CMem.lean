@@ -167,3 +167,34 @@ theorem bAt_cell (blk : Block) (o : Nat) (h : o < blk.length) :
     simpa using this
 
 end Obj.C0
+
+namespace Obj.C0
+
+/-- Little-endian decoding of a byte list stays below the representable range. -/
+theorem decodeLE_lt (bs : List UInt8) : decodeLE bs < 256 ^ bs.length := by
+  induction bs with
+  | nil => simp [decodeLE]
+  | cons b bs ih =>
+      simp only [List.length_cons, decodeLE]
+      have hb : b.toNat < 256 := b.toNat_lt
+      have hp : 0 < 256 ^ bs.length := Nat.pow_pos (a := 256) (n := bs.length) (by decide)
+      rw [Nat.pow_succ]
+      omega
+
+/-- `encodeLE` is a left inverse of `decodeLE` for lists of the right length. -/
+theorem encodeLE_decodeLE (k : Nat) (bs : List UInt8) (h : bs.length = k) :
+    encodeLE k (decodeLE bs) = bs := by
+  induction bs generalizing k with
+  | nil => cases k <;> simp_all [encodeLE]
+  | cons b bs ih =>
+      cases k with
+      | zero => simp at h
+      | succ k =>
+          simp only [List.length_cons] at h
+          have hk : bs.length = k := by omega
+          simp [encodeLE, decodeLE]
+          rw [Nat.add_mul_div_left]
+          · rw [Nat.div_eq_of_lt b.toNat_lt, Nat.zero_add, ih k hk]
+          · decide
+
+end Obj.C0

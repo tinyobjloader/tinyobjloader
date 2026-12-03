@@ -16,25 +16,24 @@ theorem fid_fanStep_correct :
   simp [fanStepProg, fid_fanStep, Prog.getFunc]
 
 
-theorem fan_step_call_summary (s : State) (ob oo kb ko k : Nat) (O K : Block)
+theorem fan_step_call_summary (s : State) (ob oo kb ko k c : Nat) (O K : Block)
     (h0 : s.locals 0 = some (.ptr ob oo))
     (h1 : s.locals 1 = some (.ptr kb ko))
     (h12 : s.locals 12 = some (.int IntTy.u32 k))
     (hO : s.mem ob = some O) (hK : s.mem kb = some K)
     (hload : Memory.load s.mem (.int IntTy.u32) (.ptr kb ko) =
-      .ok (.int IntTy.u32 k))
-    (hb0 : oo + emitI k * 4 + 4 ≤ O.length)
-    (hb1 : oo + emitI1 k * 4 + 4 ≤ O.length)
-    (hb2 : oo + emitI2 k * 4 + 4 ≤ O.length)
+      .ok (.int IntTy.u32 c))
+    (hb0 : oo + emitI c * 4 + 4 ≤ O.length)
+    (hb1 : oo + emitI1 c * 4 + 4 ≤ O.length)
+    (hb2 : oo + emitI2 c * 4 + 4 ≤ O.length)
     (hbk : ko + 4 ≤ K.length)
     (hk32 : k < 2 ^ 32) (hk1_32 : k + 1 < 2 ^ 32)
     (hne : ob ≠ kb)
     (hro : s.ro = false) :
-    let k1 := emitKN k
-    let O1 := splice O (oo + emitI k * 4) (encodeLE 4 0)
-    let O2 := splice O1 (oo + emitI1 k * 4) (encodeLE 4 k)
-    let O3 := splice O2 (oo + emitI2 k * 4) (encodeLE 4 k1)
-    let K1 := splice K ko (encodeLE 4 k1)
+    let O1 := splice O (oo + emitI c * 4) (encodeLE 4 0)
+    let O2 := splice O1 (oo + emitI1 c * 4) (encodeLE 4 k)
+    let O3 := splice O2 (oo + emitI2 c * 4) (encodeLE 4 (k + 1))
+    let K1 := splice K ko (encodeLE 4 (emitKN c))
     ∃ sM, StepCall fanStepProg s (.call none fid_fanStep #[0, 1, 12]) .normal sM ∧
       sM.mem ob = some O3 ∧
       sM.mem kb = some K1 ∧
@@ -53,10 +52,10 @@ theorem fan_step_call_summary (s : State) (ob oo kb ko k : Nat) (O K : Block)
   have hfO : frame.mem ob = some O := by simp [frame, hO]
   have hfK : frame.mem kb = some K := by simp [frame, hK]
   have hfload : Memory.load frame.mem (.int IntTy.u32) (.ptr kb ko) =
-      .ok (.int IntTy.u32 k) := by simpa [frame] using hload
+      .ok (.int IntTy.u32 c) := by simpa [frame] using hload
   have hfro : frame.ro = false := by simp [frame, hro]
   obtain ⟨sF, hrun, hO3, hK1, hloc1, hotherF⟩ :=
-    fan_step_refines frame ob oo kb ko k O K
+    fan_step_refines frame ob oo kb ko k c O K
       hf0 hf1 hf12 hfO hfK hfload hb0 hb1 hb2 hbk hk32 hk1_32 hne hfro
   have hf : fanStepProg.getFunc fid_fanStep = some fanStepFunc := by
     change (prog ++ #[fanStepFunc])[prog.size]? = some fanStepFunc
@@ -87,49 +86,49 @@ def fanFold (O : Block) (oo : Nat) (done : Nat) : Block :=
   | d + 1 =>
       let Op := fanFold O oo d
       let kk := d + 1
-      let O1 := splice Op (oo + emitI kk * 4) (encodeLE 4 0)
-      let O2 := splice O1 (oo + emitI1 kk * 4) (encodeLE 4 kk)
-      splice O2 (oo + emitI2 kk * 4) (encodeLE 4 (emitKN kk))
+      let O1 := splice Op (oo + emitI d * 4) (encodeLE 4 0)
+      let O2 := splice O1 (oo + emitI1 d * 4) (encodeLE 4 kk)
+      splice O2 (oo + emitI2 d * 4) (encodeLE 4 (kk + 1))
 
 theorem fanFold_length (O : Block) (oo done : Nat)
-    (hlen : ∀ j ≤ done,
-      oo + emitI (j + 1) * 4 + 4 ≤ O.length ∧
-      oo + emitI1 (j + 1) * 4 + 4 ≤ O.length ∧
-      oo + emitI2 (j + 1) * 4 + 4 ≤ O.length) :
+    (hlen : ∀ j < done,
+      oo + emitI j * 4 + 4 ≤ O.length ∧
+      oo + emitI1 j * 4 + 4 ≤ O.length ∧
+      oo + emitI2 j * 4 + 4 ≤ O.length) :
     (fanFold O oo done).length = O.length := by
   induction done generalizing O with
   | zero => rfl
   | succ d ih =>
       dsimp [fanFold]
-      have hlenm : ∀ j ≤ d,
-          oo + emitI (j + 1) * 4 + 4 ≤ O.length ∧
-          oo + emitI1 (j + 1) * 4 + 4 ≤ O.length ∧
-          oo + emitI2 (j + 1) * 4 + 4 ≤ O.length := by
+      have hlenm : ∀ j < d,
+          oo + emitI j * 4 + 4 ≤ O.length ∧
+          oo + emitI1 j * 4 + 4 ≤ O.length ∧
+          oo + emitI2 j * 4 + 4 ≤ O.length := by
         intro j hj; exact hlen j (by omega)
       have hOp : (fanFold O oo d).length = O.length := ih O hlenm
-      have hO1 : (splice (fanFold O oo d) (oo + emitI (d + 1) * 4)
+      have hO1 : (splice (fanFold O oo d) (oo + emitI d * 4)
           (encodeLE 4 0)).length = O.length := by
-        rw [splice_length (fanFold O oo d) (oo + emitI (d + 1) * 4) (encodeLE 4 0)]
+        rw [splice_length (fanFold O oo d) (oo + emitI d * 4) (encodeLE 4 0)]
         · exact hOp
         · rw [hOp]; exact (hlen d (by omega)).1
-      have hO2 : (splice (splice (fanFold O oo d) (oo + emitI (d + 1) * 4) (encodeLE 4 0))
-          (oo + emitI1 (d + 1) * 4) (encodeLE 4 (d + 1))).length = O.length := by
-        rw [splice_length (splice (fanFold O oo d) (oo + emitI (d + 1) * 4) (encodeLE 4 0))
-            (oo + emitI1 (d + 1) * 4) (encodeLE 4 (d + 1))]
+      have hO2 : (splice (splice (fanFold O oo d) (oo + emitI d * 4) (encodeLE 4 0))
+          (oo + emitI1 d * 4) (encodeLE 4 (d + 1))).length = O.length := by
+        rw [splice_length (splice (fanFold O oo d) (oo + emitI d * 4) (encodeLE 4 0))
+            (oo + emitI1 d * 4) (encodeLE 4 (d + 1))]
         · exact hO1
         · rw [hO1]; exact (hlen d (by omega)).2.1
       rw [splice_length
-            (splice (splice (fanFold O oo d) (oo + emitI (d + 1) * 4) (encodeLE 4 0))
-              (oo + emitI1 (d + 1) * 4) (encodeLE 4 (d + 1)))
-            (oo + emitI2 (d + 1) * 4) (encodeLE 4 (emitKN (d + 1)))]
+            (splice (splice (fanFold O oo d) (oo + emitI d * 4) (encodeLE 4 0))
+              (oo + emitI1 d * 4) (encodeLE 4 (d + 1)))
+            (oo + emitI2 d * 4) (encodeLE 4 (d + 1 + 1))]
       · exact hO2
       · rw [hO2]; exact (hlen d (by omega)).2.2
 
-/-- The `*k` counter block after `done` emits (counter = done+1). -/
+/-- The `*k` counter block after `done` emits (the C counter starts at 0: counter = done). -/
 def kFold (K : Block) (ko : Nat) (done : Nat) : Block :=
   match done with
   | 0 => K
-  | d + 1 => splice (kFold K ko d) ko (encodeLE 4 (d + 2))
+  | d + 1 => splice (kFold K ko d) ko (encodeLE 4 (d + 1))
 
 theorem kFold_length (K : Block) (ko done : Nat)
     (hbk : ko + 4 ≤ K.length) : (kFold K ko done).length = K.length := by
@@ -137,29 +136,29 @@ theorem kFold_length (K : Block) (ko done : Nat)
   | zero => rfl
   | succ d ih =>
       dsimp [kFold]
-      rw [splice_length (kFold K ko d) ko (encodeLE 4 (d + 2))]
+      rw [splice_length (kFold K ko d) ko (encodeLE 4 (d + 1))]
       · exact ih
       · rw [ih]; exact hbk
 
 theorem kFold_take (K : Block) (ko done : Nat)
     (hbk : ko + 4 ≤ K.length)
-    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 1) :
-    List.take 4 (List.drop ko (kFold K ko done)) = encodeLE 4 (done + 1) := by
+    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 0) :
+    List.take 4 (List.drop ko (kFold K ko done)) = encodeLE 4 done := by
   induction done with
   | zero => simpa [kFold] using hcnt
   | succ d ih =>
       dsimp [kFold]
       have hlen : (kFold K ko d).length = K.length := kFold_length K ko d hbk
       have hb : ko + 4 ≤ (kFold K ko d).length := by rw [hlen]; exact hbk
-      have hs := splice_inside (kFold K ko d) ko (encodeLE 4 (d + 2)) hb
+      have hs := splice_inside (kFold K ko d) ko (encodeLE 4 (d + 1)) hb
       simpa [encodeLE_length] using hs
 
 theorem kFold_load (M : Mem) (kb ko done : Nat) (K : Block)
     (hM : M kb = some (kFold K ko done))
     (hbk : ko + 4 ≤ K.length)
-    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 1)
-    (hv : done + 1 < 2 ^ 32) :
-    Memory.load M (.int IntTy.u32) (.ptr kb ko) = .ok (.int IntTy.u32 (done + 1)) := by
+    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 0)
+    (hv : done < 2 ^ 32) :
+    Memory.load M (.int IntTy.u32) (.ptr kb ko) = .ok (.int IntTy.u32 done) := by
   have hb : ko + 4 ≤ (kFold K ko done).length := by
     rw [kFold_length K ko done hbk]
     exact hbk
@@ -168,8 +167,8 @@ theorem kFold_load (M : Mem) (kb ko done : Nat) (K : Block)
   exact Nat.mod_eq_of_lt hv
 
 theorem kFold_succ (K : Block) (ko done : Nat)
-    (hkn : emitKN (done + 1) = done + 2) :
-    splice (kFold K ko done) ko (encodeLE 4 (emitKN (done + 1))) =
+    (hkn : emitKN done = done + 1) :
+    splice (kFold K ko done) ko (encodeLE 4 (emitKN done)) =
       kFold K ko (done + 1) := by
   simp [kFold, hkn]
 
@@ -207,12 +206,12 @@ theorem fan_loop_build
     (h12 : s.locals 12 = some (.int IntTy.u32 (done + 1)))
     (hO : s.mem ob = some (fanFold O oo done))
     (hK : s.mem kb = some (kFold K ko done))
-    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 1)
+    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 0)
     (hbk : ko + 4 ≤ K.length)
-    (hkn : ∀ j ≤ n, emitKN (j + 1) = j + 2)
-    (hb0 : ∀ j ≤ n, oo + emitI (j + 1) * 4 + 4 ≤ O.length)
-    (hb1 : ∀ j ≤ n, oo + emitI1 (j + 1) * 4 + 4 ≤ O.length)
-    (hb2 : ∀ j ≤ n, oo + emitI2 (j + 1) * 4 + 4 ≤ O.length)
+    (hkn : ∀ j ≤ n, emitKN j = j + 1)
+    (hb0 : ∀ j ≤ n - 3, oo + emitI j * 4 + 4 ≤ O.length)
+    (hb1 : ∀ j ≤ n - 3, oo + emitI1 j * 4 + 4 ≤ O.length)
+    (hb2 : ∀ j ≤ n - 3, oo + emitI2 j * 4 + 4 ≤ O.length)
     (hk32 : done + 1 < 2 ^ 32) (hk1_32 : done + 2 < 2 ^ 32)
     (hn32 : n < 2 ^ 32)
     (hne : ob ≠ kb)
@@ -302,10 +301,10 @@ theorem fan_loop_build
         apply fanFold_length
         intro j hj; exact ⟨hb0 j (by omega), hb1 j (by omega), hb2 j (by omega)⟩
       have hloadK : Memory.load u3.mem (.int IntTy.u32) (.ptr kb ko) =
-          .ok (.int IntTy.u32 (done + 1)) := by
-        simpa [u3, u2, u1] using kFold_load s.mem kb ko done K hK hbk hcnt hk32
+          .ok (.int IntTy.u32 done) := by
+        simpa [u3, u2, u1] using kFold_load s.mem kb ko done K hK hbk hcnt (by omega)
       obtain ⟨v1, hcall, hO1, hK1, hloc1, hro1, hother1⟩ :=
-        fan_step_call_summary u3 ob oo kb ko (done + 1)
+        fan_step_call_summary u3 ob oo kb ko (done + 1) done
           (fanFold O oo done) (kFold K ko done)
           (by simp [u3, u2, u1, Locals.upd, h0])
           (by simp [u3, u2, u1, Locals.upd, h1])
@@ -348,13 +347,13 @@ theorem fan_loop_build
         rw [kFold_succ K ko done (hkn done (by omega))]
       have h12v : w2.locals 12 = some (.int IntTy.u32 (done + 2)) := by simp [w2, Locals.upd]
       have hloadKv : Memory.load w2.mem (.int IntTy.u32) (.ptr kb ko) =
-          .ok (.int IntTy.u32 (done + 2)) := by
+          .ok (.int IntTy.u32 (done + 1)) := by
         rw [show w2.mem = v1.mem by simp [w2, w1]]
         have hM' : v1.mem kb = some (kFold K ko (done + 1)) := by
           rw [hK1]
           rw [kFold_succ K ko done (hkn done (by omega))]
         exact kFold_load v1.mem kb ko (done + 1) K
-          hM' hbk hcnt hk1_32
+          hM' hbk hcnt (by omega)
       have hrov : w2.ro = false := by
         rw [show w2.ro = v1.ro by rfl, hro1]
         simpa [u3, u2, u1] using hro
@@ -388,12 +387,12 @@ theorem fan_loop_refines
     (h1 : s.locals 1 = some (.ptr kb ko))
     (h2 : s.locals 2 = some (.int IntTy.u32 n))
     (hO : s.mem ob = some O) (hK : s.mem kb = some K)
-    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 1)
+    (hcnt : List.take 4 (List.drop ko K) = encodeLE 4 0)
     (hbk : ko + 4 ≤ K.length)
-    (hkn : ∀ j ≤ n, emitKN (j + 1) = j + 2)
-    (hb0 : ∀ j ≤ n, oo + emitI (j + 1) * 4 + 4 ≤ O.length)
-    (hb1 : ∀ j ≤ n, oo + emitI1 (j + 1) * 4 + 4 ≤ O.length)
-    (hb2 : ∀ j ≤ n, oo + emitI2 (j + 1) * 4 + 4 ≤ O.length)
+    (hkn : ∀ j ≤ n, emitKN j = j + 1)
+    (hb0 : ∀ j ≤ n - 3, oo + emitI j * 4 + 4 ≤ O.length)
+    (hb1 : ∀ j ≤ n - 3, oo + emitI1 j * 4 + 4 ≤ O.length)
+    (hb2 : ∀ j ≤ n - 3, oo + emitI2 j * 4 + 4 ≤ O.length)
     (hn3 : 3 ≤ n) (hn32 : n < 2 ^ 32)
     (hne : ob ≠ kb)
     (hro : s.ro = false) :

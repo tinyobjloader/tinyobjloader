@@ -40,6 +40,17 @@ n==4; none of that reaches the wired boundary. Suggested fix: carry the exact
 theorems.
 
 ### GAP 4 — the executed ear loop omits C's clip decision and guard logic
+Status: **CLOSED** in this branch. The executed loop now derives its clip /
+rotate decisions from the state (`autoScript`), threads the reflex update
+through the advancing fold, and is proved terminating for every `5 <= n <=
+2^31` (`run2d_wired_total`, no script or termination hypothesis). The wired
+program is `polyTopWProg = run2dWiredProg ++ #[polyTopWFunc]`, and
+`poly_top_total_ge5` composes the `n` dispatch with `run2d_wired_total`.
+`PolyTopWAll.lean` extends that to a single `poly_top_total` over all `n`
+(`n < 3`, `n = 3`, `n = 4`, `5 <= n <= 2^31`) on `polyTopWProgAll`, with the
+non-vacuity witness `cw_poly_top_total_entry` (`PolyCtxAllWWitness.lean`).
+GAP 5's unified-capstone step is therefore also closed.
+
 Severity: significant fidelity gap, but not an uncovered branch of the C0
 program (those branches simply do not exist in it).
 
