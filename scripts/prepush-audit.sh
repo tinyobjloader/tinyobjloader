@@ -175,4 +175,10 @@ git diff --stat "$RANGE" | awk '$3 ~ /^[0-9]+$/ && $3+0 > 256 { print "       " 
 # --------------------------------------------------------------------------
 [ "$fail" -eq 0 ] || abort "one or more checks failed; do not push"
 echo "==> all automated checks passed"
-echo "    Check 4 (user permission) is NOT automated: ask before pushing."
+cat >&2 <<'ASK'
+    Check 4 (user permission) is NOT automated and is NOT implied by the checks
+    above. STOP. Do not run `git push` (new branch, force, or tag) until the
+    user explicitly asks for it in the current conversation, naming the branch.
+    Creating commits/branches locally is fine; publishing is not. A prior
+    "push when done" or an earlier approval does NOT authorize this push.
+ASK

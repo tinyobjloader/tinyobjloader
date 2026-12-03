@@ -186,6 +186,27 @@ to `next`, a stable release to `latest`.
 
 ## Git Push Policy (mandatory pre-push checklist)
 
+> ### RULE 0 — never push without explicit permission (applies to EVERY push)
+>
+> **Do not run `git push` — of any kind — unless the user has explicitly asked
+> for it in the current conversation.** This includes:
+>
+> - pushing an **existing** branch (fast-forward or not),
+> - pushing a **brand-new branch** (`git push -u origin <new-branch>`),
+> - **force-pushes** (`--force`, `--force-with-lease`),
+> - pushing **tags** (`v*`, `npm-v*`), and
+> - `gh pr create` on a branch that has not been pushed with permission.
+>
+> Creating commits, branches, rebases, and squash/reword operations are all
+> **local** and allowed. Publishing them is not. Completing the checklist below
+> is *necessary but not sufficient*: even a fully green audit does **not** grant
+> permission to push. Stop after the audit and ask.
+>
+> Permission is **single-shot and scoped to the immediate request**: a prior
+> "push when done", "go ahead", or an earlier approval in the same session does
+> **not** authorize a later push. Ask again, every time, naming the branch and
+> what it will publish.
+
 Pushing rewrites shared state. Before **any** `git push` (regular, force, or
 `--force-with-lease`), an agent must complete every step below. Skipping a step
 is a defect — pre-push hygiene is one of the few places in this repo where "ask
@@ -444,6 +465,13 @@ even if the user previously said "push when done", "go ahead and push", or has
 approved many pushes today. Authorization is single-shot and scoped to the
 immediate request. The default mode is "audit, summarize, ask, then push", in
 that exact order.
+
+This applies to **every** push, including the case that most often gets skipped:
+**pushing a brand-new branch and opening a PR** (e.g. `git push -u origin
+feature-x` followed by `gh pr create`). Creating the branch and the commit
+locally is fine; publishing them needs an explicit "push" from the user, in the
+current conversation, naming the branch — "do (1) then tackle (2)" or "open a
+PR" is **not** push permission for an arbitrary later `git push`.
 
 When asking, summarize what is about to be pushed:
 
