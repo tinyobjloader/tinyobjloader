@@ -91,6 +91,13 @@ abbrev Locals := Reg → Option Val
 
 namespace Locals
 def upd (l : Locals) (i : Reg) (v : Val) : Locals := fun j => if j = i then some v else l j
+
+@[simp] theorem upd_self (l : Locals) (i : Reg) (v : Val) : l.upd i v i = some v := by
+  simp [upd]
+
+@[simp] theorem upd_other (l : Locals) (i j : Reg) (v : Val) (h : j ≠ i) :
+    l.upd i v j = l j := by
+  simp [upd, h]
 end Locals
 
 structure State where
@@ -122,6 +129,8 @@ inductive Instr where
   | fbin (dst : Reg) (op : BinOp) (t : FloatTy) (a b : Reg)
   | fun (dst : Reg) (op : UnOp) (t : FloatTy) (src : Reg)
   | fcast (dst : Reg) (t : FloatTy) (src : Reg)
+  /-- Fused multiply-add on f64: `dst = fma(a, b, c)` (IEEE `fusedMultiplyAdd`, one rounding). -/
+  | ffma (dst a b c : Reg)
   | call (dst : Option Reg) (f : FunId) (args : Array Reg)
   | callInd (dst : Option Reg) (f : Reg) (args : Array Reg)
   | jump (target : Label)

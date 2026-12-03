@@ -23,18 +23,20 @@ theorem ear_geometry_step (s : State)
     (h22 : s.locals 22 = some (.int IntTy.u32 next))
     (h81 : s.locals 81 = some (.ptr p2b p2o))
     (hP2 : s.mem p2b = some P2)
-    (hbprev : p2o + prev * 8 + 12 ≤ P2.length)
-    (hbcur : p2o + cur * 8 + 12 ≤ P2.length)
-    (hbnext : p2o + next * 8 + 12 ≤ P2.length)
-    (ha0 : pf64d P2 p2o (prev * 8) = a0)
-    (ha1 : pf64d P2 p2o (prev * 8 + 4) = a1)
-    (hb0 : pf64d P2 p2o (cur * 8) = b0)
-    (hb1 : pf64d P2 p2o (cur * 8 + 4) = b1)
-    (hc0 : pf64d P2 p2o (next * 8) = c0)
-    (hc1 : pf64d P2 p2o (next * 8 + 4) = c1)
+    (hbprev : p2o + prev * 16 + 16 ≤ P2.length)
+    (hbcur : p2o + cur * 16 + 16 ≤ P2.length)
+    (hbnext : p2o + next * 16 + 16 ≤ P2.length)
+    (ha0 : pf64d P2 p2o (prev * 16) = a0)
+    (ha1 : pf64d P2 p2o (prev * 16 + 8) = a1)
+    (hb0 : pf64d P2 p2o (cur * 16) = b0)
+    (hb1 : pf64d P2 p2o (cur * 16 + 8) = b1)
+    (hc0 : pf64d P2 p2o (next * 16) = c0)
+    (hc1 : pf64d P2 p2o (next * 16 + 8) = c1)
     (hraw : raw = orient2d a0 a1 b0 b1 c0 c1)
-    (hro : s.ro = false) :
-    ∃ sF, RunsCall earMemLoopProg s (earMemLoopFunc.block 5) (.jump 1) sF ∧
+    (hro : s.ro = false)
+    (v : Val) (b : Bool) (h89 : s.locals 89 = some v)
+    (htruthy : Memory.truthy v = .ok b) :
+    ∃ sF, RunsCall earMemLoopProg s (earMemLoopFunc.block 5) (.jump (if b then 7 else 1)) sF ∧
       sF.locals 65 = some (.f64 raw) ∧
       sF.locals 0 = some (.ptr ob oo) ∧ sF.locals 1 = some (.ptr kb ko) ∧
       sF.locals 2 = some (.ptr nb no) ∧ sF.locals 3 = some (.ptr pb po) ∧
@@ -54,144 +56,144 @@ theorem ear_geometry_step (s : State)
   have hm85 : StepCall earMemLoopProg u3 (.mov 85 3) .normal u4 := by
     exact StepCall.lift (StepF.mov (by simpa [u3, u2, u1, Locals.upd] using h3))
   -- prev point
-  have hptra : Memory.ptrAddN u4.mem (.ptr p2b p2o) (prev * 8) =
-      .ok (.ptr p2b (p2o + prev * 8)) := by
+  have hptra : Memory.ptrAddN u4.mem (.ptr p2b p2o) (prev * 16) =
+      .ok (.ptr p2b (p2o + prev * 16)) := by
     simpa [u4, u3, u2, u1] using ptrAddN_eq (m := s.mem) (b := p2b) (o := p2o) (R := P2)
-      (q := prev * 8) hP2 (by omega)
-  let u5 := { u4 with locals := u4.locals.upd 86 (.ptr p2b (p2o + prev * 8)) }
-  have hixa : StepCall earMemLoopProg u4 (.index 86 81 20 8) .normal u5 := by
+      (q := prev * 16) hP2 (by omega)
+  let u5 := { u4 with locals := u4.locals.upd 86 (.ptr p2b (p2o + prev * 16)) }
+  have hixa : StepCall earMemLoopProg u4 (.index 86 81 20 16) .normal u5 := by
     apply StepCall.lift
     apply StepF.index (pb := .ptr p2b p2o) (t := IntTy.u32) (n := prev)
-      (p' := .ptr p2b (p2o + prev * 8))
+      (p' := .ptr p2b (p2o + prev * 16))
     · simpa [u5, u4, u3, u2, u1, Locals.upd] using h81
     · simpa [u5, u4, u3, u2, u1, Locals.upd] using h20
     · simpa [u5, Locals.upd] using hptra
-  have hloada0 : Memory.load u5.mem (.f64) (.ptr p2b (p2o + prev * 8)) =
+  have hloada0 : Memory.load u5.mem (.f64) (.ptr p2b (p2o + prev * 16)) =
       .ok (.f64 a0) := by
-    have hb : p2o + prev * 8 + 8 ≤ P2.length := by omega
-    have hb' : p2o + (prev * 8 + 8) ≤ P2.length := by omega
+    have hb : p2o + prev * 16 + 8 ≤ P2.length := by omega
+    have hb' : p2o + (prev * 16 + 8) ≤ P2.length := by omega
     simp [Memory.load, readBytes, hP2, hb, hb', u5, u4, u3, u2, u1]
     simpa [pf64d, Nat.add_assoc] using ha0
   let u6 := { u5 with locals := u5.locals.upd 0 (.f64 a0) }
   have hlda0 : StepCall earMemLoopProg u5 (.load 0 (.f64) 86) .normal u6 := by
     apply StepCall.lift
-    apply StepF.load (pv := .ptr p2b (p2o + prev * 8)) (v := .f64 a0)
+    apply StepF.load (pv := .ptr p2b (p2o + prev * 16)) (v := .f64 a0)
     · rfl
     · simpa [u6, Locals.upd] using hloada0
-  have hflda : Memory.ptrAddN u6.mem (.ptr p2b (p2o + prev * 8)) 4 =
-      .ok (.ptr p2b (p2o + prev * 8 + 4)) := by
+  have hflda : Memory.ptrAddN u6.mem (.ptr p2b (p2o + prev * 16)) 8 =
+      .ok (.ptr p2b (p2o + prev * 16 + 8)) := by
     simpa [u6, u5, u4, u3, u2, u1] using ptrAddN_eq (m := s.mem) (b := p2b)
-      (o := p2o + prev * 8) (R := P2) (q := 4) (by simpa [u6, u5, u4, u3, u2, u1] using hP2) (by omega)
-  let u7 := { u6 with locals := u6.locals.upd 87 (.ptr p2b (p2o + prev * 8 + 4)) }
-  have hfa : StepCall earMemLoopProg u6 (.field 87 86 4) .normal u7 := by
+      (o := p2o + prev * 16) (R := P2) (q := 8) (by simpa [u6, u5, u4, u3, u2, u1] using hP2) (by omega)
+  let u7 := { u6 with locals := u6.locals.upd 87 (.ptr p2b (p2o + prev * 16 + 8)) }
+  have hfa : StepCall earMemLoopProg u6 (.field 87 86 8) .normal u7 := by
     apply StepCall.lift
-    apply StepF.field (pv := .ptr p2b (p2o + prev * 8)) (p' := .ptr p2b (p2o + prev * 8 + 4))
+    apply StepF.field (pv := .ptr p2b (p2o + prev * 16)) (p' := .ptr p2b (p2o + prev * 16 + 8))
     · rfl
     · simpa [u7, Locals.upd] using hflda
-  have hloada1 : Memory.load u7.mem (.f64) (.ptr p2b (p2o + prev * 8 + 4)) =
+  have hloada1 : Memory.load u7.mem (.f64) (.ptr p2b (p2o + prev * 16 + 8)) =
       .ok (.f64 a1) := by
-    have hb : p2o + prev * 8 + 4 + 8 ≤ P2.length := by omega
-    have hb' : p2o + (prev * 8 + 4 + 8) ≤ P2.length := by omega
+    have hb : p2o + prev * 16 + 8 + 8 ≤ P2.length := by omega
+    have hb' : p2o + (prev * 16 + 8 + 8) ≤ P2.length := by omega
     simp [Memory.load, readBytes, hP2, hb, hb', u7, u6, u5, u4, u3, u2, u1]
     simpa [pf64d, Nat.add_assoc] using ha1
   let u8 := { u7 with locals := u7.locals.upd 1 (.f64 a1) }
   have hlda1 : StepCall earMemLoopProg u7 (.load 1 (.f64) 87) .normal u8 := by
     apply StepCall.lift
-    apply StepF.load (pv := .ptr p2b (p2o + prev * 8 + 4)) (v := .f64 a1)
+    apply StepF.load (pv := .ptr p2b (p2o + prev * 16 + 8)) (v := .f64 a1)
     · rfl
     · simpa [u8, Locals.upd] using hloada1
   -- cur point
-  have hptra2 : Memory.ptrAddN u8.mem (.ptr p2b p2o) (cur * 8) =
-      .ok (.ptr p2b (p2o + cur * 8)) := by
+  have hptra2 : Memory.ptrAddN u8.mem (.ptr p2b p2o) (cur * 16) =
+      .ok (.ptr p2b (p2o + cur * 16)) := by
     simpa [u8, u7, u6, u5, u4, u3, u2, u1] using ptrAddN_eq (m := s.mem) (b := p2b) (o := p2o) (R := P2)
-      (q := cur * 8) hP2 (by omega)
-  let u9 := { u8 with locals := u8.locals.upd 86 (.ptr p2b (p2o + cur * 8)) }
-  have hixb : StepCall earMemLoopProg u8 (.index 86 81 21 8) .normal u9 := by
+      (q := cur * 16) hP2 (by omega)
+  let u9 := { u8 with locals := u8.locals.upd 86 (.ptr p2b (p2o + cur * 16)) }
+  have hixb : StepCall earMemLoopProg u8 (.index 86 81 21 16) .normal u9 := by
     apply StepCall.lift
     apply StepF.index (pb := .ptr p2b p2o) (t := IntTy.u32) (n := cur)
-      (p' := .ptr p2b (p2o + cur * 8))
+      (p' := .ptr p2b (p2o + cur * 16))
     · simpa [u9, u8, u7, u6, u5, u4, u3, u2, u1, Locals.upd] using h81
     · simpa [u9, u8, u7, u6, u5, u4, u3, u2, u1, Locals.upd] using h21
     · simpa [u9, Locals.upd] using hptra2
-  have hloadb0 : Memory.load u9.mem (.f64) (.ptr p2b (p2o + cur * 8)) =
+  have hloadb0 : Memory.load u9.mem (.f64) (.ptr p2b (p2o + cur * 16)) =
       .ok (.f64 b0) := by
-    have hb : p2o + cur * 8 + 8 ≤ P2.length := by omega
-    have hb' : p2o + (cur * 8 + 8) ≤ P2.length := by omega
+    have hb : p2o + cur * 16 + 8 ≤ P2.length := by omega
+    have hb' : p2o + (cur * 16 + 8) ≤ P2.length := by omega
     simp [Memory.load, readBytes, hP2, hb, hb', u9, u8, u7, u6, u5, u4, u3, u2, u1]
     simpa [pf64d, Nat.add_assoc] using hb0
   let u10 := { u9 with locals := u9.locals.upd 2 (.f64 b0) }
   have hldb0 : StepCall earMemLoopProg u9 (.load 2 (.f64) 86) .normal u10 := by
     apply StepCall.lift
-    apply StepF.load (pv := .ptr p2b (p2o + cur * 8)) (v := .f64 b0)
+    apply StepF.load (pv := .ptr p2b (p2o + cur * 16)) (v := .f64 b0)
     · rfl
     · simpa [u10, Locals.upd] using hloadb0
-  have hfldb : Memory.ptrAddN u10.mem (.ptr p2b (p2o + cur * 8)) 4 =
-      .ok (.ptr p2b (p2o + cur * 8 + 4)) := by
+  have hfldb : Memory.ptrAddN u10.mem (.ptr p2b (p2o + cur * 16)) 8 =
+      .ok (.ptr p2b (p2o + cur * 16 + 8)) := by
     simpa [u10, u9, u8, u7, u6, u5, u4, u3, u2, u1] using ptrAddN_eq (m := s.mem) (b := p2b)
-      (o := p2o + cur * 8) (R := P2) (q := 4) (by simpa [u10, u9, u8, u7, u6, u5, u4, u3, u2, u1] using hP2) (by omega)
-  let u11 := { u10 with locals := u10.locals.upd 87 (.ptr p2b (p2o + cur * 8 + 4)) }
-  have hfb : StepCall earMemLoopProg u10 (.field 87 86 4) .normal u11 := by
+      (o := p2o + cur * 16) (R := P2) (q := 8) (by simpa [u10, u9, u8, u7, u6, u5, u4, u3, u2, u1] using hP2) (by omega)
+  let u11 := { u10 with locals := u10.locals.upd 87 (.ptr p2b (p2o + cur * 16 + 8)) }
+  have hfb : StepCall earMemLoopProg u10 (.field 87 86 8) .normal u11 := by
     apply StepCall.lift
-    apply StepF.field (pv := .ptr p2b (p2o + cur * 8)) (p' := .ptr p2b (p2o + cur * 8 + 4))
+    apply StepF.field (pv := .ptr p2b (p2o + cur * 16)) (p' := .ptr p2b (p2o + cur * 16 + 8))
     · rfl
     · simpa [u11, Locals.upd] using hfldb
-  have hloadb1 : Memory.load u11.mem (.f64) (.ptr p2b (p2o + cur * 8 + 4)) =
+  have hloadb1 : Memory.load u11.mem (.f64) (.ptr p2b (p2o + cur * 16 + 8)) =
       .ok (.f64 b1) := by
-    have hb : p2o + cur * 8 + 4 + 8 ≤ P2.length := by omega
-    have hb' : p2o + (cur * 8 + 4 + 8) ≤ P2.length := by omega
+    have hb : p2o + cur * 16 + 8 + 8 ≤ P2.length := by omega
+    have hb' : p2o + (cur * 16 + 8 + 8) ≤ P2.length := by omega
     simp [Memory.load, readBytes, hP2, hb, hb', u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1]
     simpa [pf64d, Nat.add_assoc] using hb1
   let u12 := { u11 with locals := u11.locals.upd 3 (.f64 b1) }
   have hldb1 : StepCall earMemLoopProg u11 (.load 3 (.f64) 87) .normal u12 := by
     apply StepCall.lift
-    apply StepF.load (pv := .ptr p2b (p2o + cur * 8 + 4)) (v := .f64 b1)
+    apply StepF.load (pv := .ptr p2b (p2o + cur * 16 + 8)) (v := .f64 b1)
     · rfl
     · simpa [u12, Locals.upd] using hloadb1
   -- next point
-  have hptra3 : Memory.ptrAddN u12.mem (.ptr p2b p2o) (next * 8) =
-      .ok (.ptr p2b (p2o + next * 8)) := by
+  have hptra3 : Memory.ptrAddN u12.mem (.ptr p2b p2o) (next * 16) =
+      .ok (.ptr p2b (p2o + next * 16)) := by
     simpa [u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1] using ptrAddN_eq (m := s.mem) (b := p2b) (o := p2o) (R := P2)
-      (q := next * 8) hP2 (by omega)
-  let u13 := { u12 with locals := u12.locals.upd 86 (.ptr p2b (p2o + next * 8)) }
-  have hixc : StepCall earMemLoopProg u12 (.index 86 81 22 8) .normal u13 := by
+      (q := next * 16) hP2 (by omega)
+  let u13 := { u12 with locals := u12.locals.upd 86 (.ptr p2b (p2o + next * 16)) }
+  have hixc : StepCall earMemLoopProg u12 (.index 86 81 22 16) .normal u13 := by
     apply StepCall.lift
     apply StepF.index (pb := .ptr p2b p2o) (t := IntTy.u32) (n := next)
-      (p' := .ptr p2b (p2o + next * 8))
+      (p' := .ptr p2b (p2o + next * 16))
     · simpa [u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1, Locals.upd] using h81
     · simpa [u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1, Locals.upd] using h22
     · simpa [u13, Locals.upd] using hptra3
-  have hloadc0 : Memory.load u13.mem (.f64) (.ptr p2b (p2o + next * 8)) =
+  have hloadc0 : Memory.load u13.mem (.f64) (.ptr p2b (p2o + next * 16)) =
       .ok (.f64 c0) := by
-    have hb : p2o + next * 8 + 8 ≤ P2.length := by omega
-    have hb' : p2o + (next * 8 + 8) ≤ P2.length := by omega
+    have hb : p2o + next * 16 + 8 ≤ P2.length := by omega
+    have hb' : p2o + (next * 16 + 8) ≤ P2.length := by omega
     simp [Memory.load, readBytes, hP2, hb, hb', u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1]
     simpa [pf64d, Nat.add_assoc] using hc0
   let u14 := { u13 with locals := u13.locals.upd 4 (.f64 c0) }
   have hldc0 : StepCall earMemLoopProg u13 (.load 4 (.f64) 86) .normal u14 := by
     apply StepCall.lift
-    apply StepF.load (pv := .ptr p2b (p2o + next * 8)) (v := .f64 c0)
+    apply StepF.load (pv := .ptr p2b (p2o + next * 16)) (v := .f64 c0)
     · rfl
     · simpa [u14, Locals.upd] using hloadc0
-  have hfldc : Memory.ptrAddN u14.mem (.ptr p2b (p2o + next * 8)) 4 =
-      .ok (.ptr p2b (p2o + next * 8 + 4)) := by
+  have hfldc : Memory.ptrAddN u14.mem (.ptr p2b (p2o + next * 16)) 8 =
+      .ok (.ptr p2b (p2o + next * 16 + 8)) := by
     simpa [u14, u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1] using ptrAddN_eq (m := s.mem) (b := p2b)
-      (o := p2o + next * 8) (R := P2) (q := 4) (by simpa [u14, u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1] using hP2) (by omega)
-  let u15 := { u14 with locals := u14.locals.upd 87 (.ptr p2b (p2o + next * 8 + 4)) }
-  have hfc : StepCall earMemLoopProg u14 (.field 87 86 4) .normal u15 := by
+      (o := p2o + next * 16) (R := P2) (q := 8) (by simpa [u14, u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1] using hP2) (by omega)
+  let u15 := { u14 with locals := u14.locals.upd 87 (.ptr p2b (p2o + next * 16 + 8)) }
+  have hfc : StepCall earMemLoopProg u14 (.field 87 86 8) .normal u15 := by
     apply StepCall.lift
-    apply StepF.field (pv := .ptr p2b (p2o + next * 8)) (p' := .ptr p2b (p2o + next * 8 + 4))
+    apply StepF.field (pv := .ptr p2b (p2o + next * 16)) (p' := .ptr p2b (p2o + next * 16 + 8))
     · rfl
     · simpa [u15, Locals.upd] using hfldc
-  have hloadc1 : Memory.load u15.mem (.f64) (.ptr p2b (p2o + next * 8 + 4)) =
+  have hloadc1 : Memory.load u15.mem (.f64) (.ptr p2b (p2o + next * 16 + 8)) =
       .ok (.f64 c1) := by
-    have hb : p2o + next * 8 + 4 + 8 ≤ P2.length := by omega
-    have hb' : p2o + (next * 8 + 4 + 8) ≤ P2.length := by omega
+    have hb : p2o + next * 16 + 8 + 8 ≤ P2.length := by omega
+    have hb' : p2o + (next * 16 + 8 + 8) ≤ P2.length := by omega
     simp [Memory.load, readBytes, hP2, hb, hb', u15, u14, u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1]
     simpa [pf64d, Nat.add_assoc] using hc1
   let u16 := { u15 with locals := u15.locals.upd 5 (.f64 c1) }
   have hldc1 : StepCall earMemLoopProg u15 (.load 5 (.f64) 87) .normal u16 := by
     apply StepCall.lift
-    apply StepF.load (pv := .ptr p2b (p2o + next * 8 + 4)) (v := .f64 c1)
+    apply StepF.load (pv := .ptr p2b (p2o + next * 16 + 8)) (v := .f64 c1)
     · rfl
     · simpa [u16, Locals.upd] using hloadc1
   -- orient2d call
@@ -230,8 +232,14 @@ theorem ear_geometry_step (s : State)
     apply StepCall.lift
     apply StepF.mov
     simpa [u20, u19, u18, u17, Locals.upd, hraw] using hOraw
-  have hj : StepCall earMemLoopProg u21 (.jump 1) (.jump 1) u21 :=
-    StepCall.lift (StepF.jump (target := 1))
+  have hs89 : sO.locals 89 = some v := by
+    rw [hOloc 89 (by decide)]
+    simp [u16, u15, u14, u13, u12, u11, u10, u9, u8, u7, u6, u5, u4, u3, u2, u1, Locals.upd]
+    exact h89
+  have hj : StepCall earMemLoopProg u21 (.branch 89 7 1) (.jump (if b then 7 else 1)) u21 :=
+    StepCall.lift (StepF.branch (v := v) (b := b)
+      (by simpa [u21, u20, u19, u18, u17, Locals.upd] using hs89)
+      htruthy)
   refine ⟨u21, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [earMemLoopFunc_block5]
     exact RunsCall.step hm82 <| RunsCall.step hm83 <| RunsCall.step hm84 <|

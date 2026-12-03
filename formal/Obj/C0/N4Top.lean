@@ -51,12 +51,12 @@ theorem orient2d_top_summary (s : State) (dst : Reg)
       { s with locals := s.locals.upd dst (.f64 (orient2d a0 a1 b0 b1 c0 c1)) } := by
   let vs : Array Val := #[.f64 a0, .f64 a1, .f64 b0, .f64 b1, .f64 c0, .f64 c1]
   let frame : State := ⟨frameLocals orient2dFunc.params vs, s.mem, s.ro⟩
-  have hf0 : frame.locals 0 = some (.f64 a0) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf1 : frame.locals 1 = some (.f64 a1) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf2 : frame.locals 2 = some (.f64 b0) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf3 : frame.locals 3 = some (.f64 b1) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf4 : frame.locals 4 = some (.f64 c0) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
-  have hf5 : frame.locals 5 = some (.f64 c1) := by simp [frame, vs, orient2dFunc, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf0 : frame.locals 0 = some (.f64 a0) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf1 : frame.locals 1 = some (.f64 a1) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf2 : frame.locals 2 = some (.f64 b0) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf3 : frame.locals 3 = some (.f64 b1) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf4 : frame.locals 4 = some (.f64 c0) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
+  have hf5 : frame.locals 5 = some (.f64 c1) := by simp [frame, vs, orient2dFunc_params, frameLocals, List.idxOf?, List.findIdx?, List.findIdx?.go]
   obtain ⟨sF, hrun, hmem⟩ := orient2d_refines frame a0 a1 b0 b1 c0 c1 hf0 hf1 hf2 hf3 hf4 hf5
   have hrun2 : BlockRunsCall n4TopProg frame orient2dFunc 0
       (.ret (some (.f64 (orient2d a0 a1 b0 b1 c0 c1)))) sF := by

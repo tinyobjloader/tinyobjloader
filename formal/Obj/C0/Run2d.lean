@@ -46,32 +46,30 @@ theorem fanStepFunc_eq1 : fanStepFunc.block 1 = fanStepBody := rfl
 theorem fanStepFunc_eq2 : fanStepFunc.block 2 = fanStepTail := rfl
 
 theorem fan_step_refines
-    (s : State) (ob oo kb ko k : Nat) (O K : Block)
+    (s : State) (ob oo kb ko k c : Nat) (O K : Block)
     (h0 : s.locals 0 = some (.ptr ob oo))
     (h1 : s.locals 1 = some (.ptr kb ko))
     (h12 : s.locals 12 = some (.int IntTy.u32 k))
     (hO : s.mem ob = some O) (hK : s.mem kb = some K)
     (hload : Memory.load s.mem (.int IntTy.u32) (.ptr kb ko) =
-      .ok (.int IntTy.u32 k))
-    (hb0 : oo + emitI k * 4 + 4 ≤ O.length)
-    (hb1 : oo + emitI1 k * 4 + 4 ≤ O.length)
-    (hb2 : oo + emitI2 k * 4 + 4 ≤ O.length)
+      .ok (.int IntTy.u32 c))
+    (hb0 : oo + emitI c * 4 + 4 ≤ O.length)
+    (hb1 : oo + emitI1 c * 4 + 4 ≤ O.length)
+    (hb2 : oo + emitI2 c * 4 + 4 ≤ O.length)
     (hbk : ko + 4 ≤ K.length)
     (hk32 : k < 2 ^ 32) (hk1_32 : k + 1 < 2 ^ 32)
     (hne : ob ≠ kb)
     (hro : s.ro = false) :
-    let k1 := emitKN k
-    let O1 := splice O (oo + emitI k * 4) (encodeLE 4 0)
-    let O2 := splice O1 (oo + emitI1 k * 4) (encodeLE 4 k)
-    let O3 := splice O2 (oo + emitI2 k * 4) (encodeLE 4 k1)
-    let K1 := splice K ko (encodeLE 4 k1)
+    let K1 := splice K ko (encodeLE 4 (emitKN c))
+    let O1 := splice O (oo + emitI c * 4) (encodeLE 4 0)
+    let O2 := splice O1 (oo + emitI1 c * 4) (encodeLE 4 k)
+    let O3 := splice O2 (oo + emitI2 c * 4) (encodeLE 4 (k + 1))
     ∃ sF, BlockRunsCall prog s fanStepFunc 0 (.ret none) sF ∧
       sF.mem ob = some O3 ∧
       sF.mem kb = some K1 ∧
-      sF.locals 12 = some (.int IntTy.u32 k1) ∧
+      sF.locals 12 = some (.int IntTy.u32 (k + 1)) ∧
       (∀ x, x ≠ ob → x ≠ kb → sF.mem x = s.mem x) := by
   dsimp only
-  let k1 := emitKN k
   -- block 0
   let u1 := { s with locals := s.locals.upd 20 (.int IntTy.u32 0) }
   let u2 := { u1 with locals := u1.locals.upd 21 (.int IntTy.u32 k) }
@@ -94,12 +92,9 @@ theorem fan_step_refines
     · simp [Memory.evalBin, Memory.arith, IntTy.toInt, IntTy.u32, IntTy.wrap, IntTy.modulus]
       simpa [IntTy.wrap, IntTy.modulus, IntTy.u32] using
         wrap_u32_succ k hk1_32
-  have hk1eq : k1 = k + 1 := by
-    simpa [k1, emitKN, IntTy.wrap, IntTy.modulus, IntTy.u32] using
-      wrap_u32_succ k hk1_32
   -- block 1: emit
   obtain ⟨v1, hcall, hO3, hK1, hloc1, hro1, hother1⟩ :=
-    emit_call_summary_regs u4 ob oo kb ko 0 k (k + 1) k O K 20 21 23
+    emit_call_summary_regs u4 ob oo kb ko 0 k (k + 1) c O K 20 21 23
       (by simp [u4, u3, u2, u1, Locals.upd, h0])
       (by simp [u4, u3, u2, u1, Locals.upd, h1])
       (by simp [u4, u3, u2, u1, Locals.upd])
@@ -145,11 +140,11 @@ theorem fan_step_refines
         (StepCall.lift (StepF.jump (target := 1))) (by simp)))))
   · have hv3v1 : v3.mem ob = v1.mem ob := by simp [v3, v2]
     rw [hv3v1]
-    simpa [k1, hk1eq] using hO3
+    simpa using hO3
   · have hv3v1 : v3.mem kb = v1.mem kb := by simp [v3, v2]
     rw [hv3v1]
-    simpa [k1, hk1eq] using hK1
-  · simp [v3, v2, Locals.upd, k1, hk1eq]
+    simpa using hK1
+  · simp [v3, v2, Locals.upd]
   · intro x hxob hxkb
     have hv3v1 : v3.mem x = v1.mem x := by simp [v3, v2]
     rw [hv3v1]

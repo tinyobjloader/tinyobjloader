@@ -109,12 +109,12 @@ computes the raw value, and `clipDecision` turns it into a clip bit. This is
 the specification the executable decision block targets. -/
 
 def earRaw (P : Block) (po : Nat) (prev cur next : Nat) : Nat :=
-  let px := pf64d P po (prev * 8)
-  let py := pf64d P po (prev * 8 + 4)
-  let cx := pf64d P po (cur * 8)
-  let cy := pf64d P po (cur * 8 + 4)
-  let nx := pf64d P po (next * 8)
-  let ny := pf64d P po (next * 8 + 4)
+  let px := pf64d P po (prev * 16)
+  let py := pf64d P po (prev * 16 + 8)
+  let cx := pf64d P po (cur * 16)
+  let cy := pf64d P po (cur * 16 + 8)
+  let nx := pf64d P po (next * 16)
+  let ny := pf64d P po (next * 16 + 8)
   orient2d px py cx cy nx ny
 
 def earDecisionPure (P : Block) (po : Nat) (prev cur next : Nat)

@@ -10,20 +10,20 @@ open Obj.C0.Gen
 
 def earGuardCounterInstrsCanon : List Instr :=
   [.const 30 (.int IntTy.u32 1),
-   .bin 31 .sub (some IntTy.u32) 30 60,
+   .bin 31 .sub (some IntTy.u32) 30 50,
    .bin 32 .mul (some IntTy.u32) 62 31,
-   .bin 33 .band (some IntTy.u32) 60 61,
+   .bin 33 .band (some IntTy.u32) 50 51,
    .bin 34 .add (some IntTy.u32) 63 30,
    .bin 35 .mul (some IntTy.u32) 34 33,
    .bin 36 .mul (some IntTy.u32) 63 31,
    .bin 37 .bor (some IntTy.u32) 35 36,
-   .bin 39 .sub (some IntTy.u32) 30 61,
-   .bin 38 .band (some IntTy.u32) 60 39]
+   .bin 39 .sub (some IntTy.u32) 30 51,
+   .bin 38 .band (some IntTy.u32) 50 39]
 
 theorem ear_guard_counter_run
     (s : State) (g over under relax : Nat)
-    (h60 : s.locals 60 = some (.int IntTy.u32 over))
-    (h61 : s.locals 61 = some (.int IntTy.u32 under))
+    (h60 : s.locals 50 = some (.int IntTy.u32 over))
+    (h61 : s.locals 51 = some (.int IntTy.u32 under))
     (h62 : s.locals 62 = some (.int IntTy.u32 g))
     (h63 : s.locals 63 = some (.int IntTy.u32 relax))
     (hover : over = 0 ∨ over = 1) (hunder : under = 0 ∨ under = 1)
@@ -46,7 +46,7 @@ theorem ear_guard_counter_run
   have hc30 : StepCall earMemLoopProg s (.const 30 (.int IntTy.u32 1)) .normal u1 :=
     StepCall.lift StepF.const
   let u2 := { u1 with locals := u1.locals.upd 31 (.int IntTy.u32 no) }
-  have hsub : StepCall earMemLoopProg u1 (.bin 31 .sub (some IntTy.u32) 30 60) .normal u2 := by
+  have hsub : StepCall earMemLoopProg u1 (.bin 31 .sub (some IntTy.u32) 30 50) .normal u2 := by
     apply StepCall.lift
     apply StepF.bin (va := .int IntTy.u32 1) (vb := .int IntTy.u32 over) (v := .int IntTy.u32 no)
     · simp [u1, Locals.upd]
@@ -69,7 +69,7 @@ theorem ear_guard_counter_run
       · left; simp [h1, k0]
       · right; simp [h1, k1]
   let u4 := { u3 with locals := u3.locals.upd 33 (.int IntTy.u32 ou) }
-  have hband : StepCall earMemLoopProg u3 (.bin 33 .band (some IntTy.u32) 60 61) .normal u4 := by
+  have hband : StepCall earMemLoopProg u3 (.bin 33 .band (some IntTy.u32) 50 51) .normal u4 := by
     apply StepCall.lift
     apply StepF.bin (va := .int IntTy.u32 over) (vb := .int IntTy.u32 under) (v := .int IntTy.u32 ou)
     · simpa [u3, u2, u1, Locals.upd] using h60
@@ -115,7 +115,7 @@ theorem ear_guard_counter_run
     rcases hunder with h0 | h1
     · right; simp [nunder, h0]
     · left; simp [nunder, h1]
-  have hsub2 : StepCall earMemLoopProg u8 (.bin 39 .sub (some IntTy.u32) 30 61) .normal u9 := by
+  have hsub2 : StepCall earMemLoopProg u8 (.bin 39 .sub (some IntTy.u32) 30 51) .normal u9 := by
     apply StepCall.lift
     apply StepF.bin (va := .int IntTy.u32 1) (vb := .int IntTy.u32 under) (v := .int IntTy.u32 nunder)
     · rfl
@@ -123,7 +123,7 @@ theorem ear_guard_counter_run
     · simpa [nunder] using one_sub_bit_eval under hunder
   let forced := over &&& nunder
   let u10 := { u9 with locals := u9.locals.upd 38 (.int IntTy.u32 forced) }
-  have hband2 : StepCall earMemLoopProg u9 (.bin 38 .band (some IntTy.u32) 60 39) .normal u10 := by
+  have hband2 : StepCall earMemLoopProg u9 (.bin 38 .band (some IntTy.u32) 50 39) .normal u10 := by
     apply StepCall.lift
     apply StepF.bin (va := .int IntTy.u32 over) (vb := .int IntTy.u32 nunder) (v := .int IntTy.u32 forced)
     · simpa [u9, u8, u7, u6, u5, u4, u3, u2, u1, Locals.upd] using h60
@@ -152,8 +152,8 @@ the C guard/relax model (`EarGuard.lean`). -/
 
 theorem ear_guard_counter_matches_guardBits
     (s : State) (rem g relax over under : Nat)
-    (h60 : s.locals 60 = some (.int IntTy.u32 over))
-    (h61 : s.locals 61 = some (.int IntTy.u32 under))
+    (h60 : s.locals 50 = some (.int IntTy.u32 over))
+    (h61 : s.locals 51 = some (.int IntTy.u32 under))
     (h62 : s.locals 62 = some (.int IntTy.u32 (g + 1)))
     (h63 : s.locals 63 = some (.int IntTy.u32 relax))
     (hover : over = if g + 1 > rem then 1 else 0)
@@ -173,8 +173,8 @@ theorem ear_guard_counter_matches_guardBits
 
 theorem ear_guard_block_matches_outcome
     (s : State) (rem g relax over under : Nat)
-    (h60 : s.locals 60 = some (.int IntTy.u32 over))
-    (h61 : s.locals 61 = some (.int IntTy.u32 under))
+    (h60 : s.locals 50 = some (.int IntTy.u32 over))
+    (h61 : s.locals 51 = some (.int IntTy.u32 under))
     (h62 : s.locals 62 = some (.int IntTy.u32 (g + 1)))
     (h63 : s.locals 63 = some (.int IntTy.u32 relax))
     (hover : over = if g + 1 > rem then 1 else 0)

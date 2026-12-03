@@ -13,6 +13,36 @@ registers the refinement assumes, so no function conversion is needed. -/
 def fid_n4Callable : Nat := n4TopProg.size
 def n4CallableProg : Prog := n4TopProg ++ #[n4TopFunc]
 
+
+/-- Exact output blocks of the n == 4 branch (as proved by `n4_full_refines`). -/
+def n4OutO (O : Block) (oo k : Nat) (q0 q1 q2 q3 q4 q5 q6 q7 eps : Nat)
+    (p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 : Nat) : Block :=
+  if splitStatus
+      (convexDecision (orient2d q0 q1 q2 q3 q4 q5) (orient2d q0 q1 q4 q5 q6 q7) eps)
+      (convexDecision (orient2d q2 q3 q4 q5 q6 q7) (orient2d q2 q3 q6 q7 q0 q1) eps)
+      (diagTie p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11) = 0 then
+    let O1 := splice O (oo + emitI k * 4) (encodeLE 4 0)
+    let O2 := splice O1 (oo + emitI1 k * 4) (encodeLE 4 1)
+    let O3 := splice O2 (oo + emitI2 k * 4) (encodeLE 4 3)
+    let O4 := splice O3 (oo + emitI (emitKN k) * 4) (encodeLE 4 1)
+    let O5 := splice O4 (oo + emitI1 (emitKN k) * 4) (encodeLE 4 2)
+    splice O5 (oo + emitI2 (emitKN k) * 4) (encodeLE 4 3)
+  else
+    let O1 := splice O (oo + emitI k * 4) (encodeLE 4 0)
+    let O2 := splice O1 (oo + emitI1 k * 4) (encodeLE 4 1)
+    let O3 := splice O2 (oo + emitI2 k * 4) (encodeLE 4 2)
+    let O4 := splice O3 (oo + emitI (emitKN k) * 4) (encodeLE 4 0)
+    let O5 := splice O4 (oo + emitI1 (emitKN k) * 4) (encodeLE 4 2)
+    splice O5 (oo + emitI2 (emitKN k) * 4) (encodeLE 4 3)
+
+def n4OutK (K : Block) (ko k : Nat) : Block :=
+  splice (splice K ko (encodeLE 4 (emitKN k))) ko (encodeLE 4 (emitKN (emitKN k)))
+
+def n4OutR (R : Block) (rof : Nat) (q0 q1 q2 q3 q4 q5 q6 q7 eps : Nat) : Block :=
+  splice R (rof + 12) (encodeLE 4 (degStatus
+    (convexDecision (orient2d q0 q1 q2 q3 q4 q5) (orient2d q0 q1 q4 q5 q6 q7) eps)
+    (convexDecision (orient2d q2 q3 q4 q5 q6 q7) (orient2d q2 q3 q6 q7 q0 q1) eps)))
+
 theorem n4_full_call
     (s : State) (ob oo kb ko rb rof : Nat) (O K R : Block)
     (k eps : Nat)
@@ -50,7 +80,9 @@ theorem n4_full_call
           diagTie p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 = 1)
     (hneOK : ob ≠ kb) (hneOR : ob ≠ rb) (hneKR : kb ≠ rb) (hro : s.ro = false) :
     ∃ sF, StepCall n4CallableProg s (.call none fid_n4Callable n4TopFunc.params) .normal sF ∧
-      ∃ OB KB RB, sF.mem ob = some OB ∧ sF.mem kb = some KB ∧ sF.mem rb = some RB := by
+      sF.mem ob = some (n4OutO O oo k q0 q1 q2 q3 q4 q5 q6 q7 eps p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11) ∧
+      sF.mem kb = some (n4OutK K ko k) ∧
+      sF.mem rb = some (n4OutR R rof q0 q1 q2 q3 q4 q5 q6 q7 eps) := by
   let vs : Array Val := #[.ptr ob oo, .ptr kb ko, .ptr rb rof,
     .f64 q0, .f64 q1, .f64 q2, .f64 q3, .f64 q4, .f64 q5, .f64 q6, .f64 q7,
     .f64 eps,
@@ -102,12 +134,9 @@ theorem n4_full_call
     exact StepCall.callNone (p := n4CallableProg) (f := fid_n4Callable)
       (args := n4TopFunc.params) (vs := vs) (fn := n4TopFunc) (v := none)
       (s' := sB) hargs hf rfl hBody'
-  let OB : Block := (sB.mem ob).getD []
-  let KB : Block := (sB.mem kb).getD []
-  let RB : Block := (sB.mem rb).getD []
-  refine ⟨{ s with mem := sB.mem }, hstep, OB, KB, RB, ?_, ?_, ?_⟩
-  · simpa [OB, hOf]
-  · simpa [KB, hKf]
-  · simpa [RB, hRf]
+  refine ⟨{ s with mem := sB.mem }, hstep, ?_, ?_, ?_⟩
+  · simpa [n4OutO] using hOf
+  · simpa [n4OutK] using hKf
+  · simpa [n4OutR] using hRf
 
 end Obj.C0
