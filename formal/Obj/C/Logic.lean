@@ -207,7 +207,7 @@ theorem ExS.loop_ret {body step s1 v} (hb : ExS p s body (.ret v) s1) :
     simp only [execStmt, h1 n (by omega), Res.bind_eq, Res.bind_ok]; rfl⟩
 
 /-- A loop terminates when an invariant is paired with a decreasing natural
-    variant: positive variants admit one normal body/step iteration lowering
+    variant: positive variants allow one normal body/step iteration lowering
     the variant, and variant zero exits through `break`. This rule packages a
     finite sequence of `loop_next` applications and the final `loop_brk`. -/
 theorem ExS.loop_decreasing {body step : Stmt} {P : Nat → State → Prop}

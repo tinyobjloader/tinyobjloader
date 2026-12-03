@@ -143,9 +143,24 @@ fi
 
 # --------------------------------------------------------------------------
 # Check 3 - unintended binary / asset data.
+#
+# Flagged paths block the push, EXCEPT for the documented, reviewed allowlist
+# below. Each entry must state why it is legitimate and, where relevant, that
+# it is already public upstream (so the push exposes nothing new).
+#
+# Allowlisted binary/asset paths:
+#   web/demo/assets/ferndale_studio_06_1k.hdr
+#     CC0 HDR environment map (Poly Haven, ferndale_studio_06, 1k).
+#     Documented in web/demo/assets/README.md (MD5 87eb6541fcc367bce545a458c18190ec);
+#     added by origin/release commit 5ea68d94 (#435) and already tracked/public
+#     on origin/release, so pushing a merge that carries it over exposes nothing
+#     new. Reviewed and accepted. Do not add entries here without the same
+#     provenance/licence justification.
 # --------------------------------------------------------------------------
+ASSET_ALLOWLIST='web/demo/assets/ferndale_studio_06_1k\.hdr'
 hits="$(git diff --name-only "$RANGE" | grep -iE \
-  '\.(blend|fbx|glb|gltf|abc|exr|hdr|tif|tiff|pdf)$|/captures?/|^fuzzer/afl/id:' || true)"
+  '\.(blend|fbx|glb|gltf|abc|exr|hdr|tif|tiff|pdf)$|/captures?/|^fuzzer/afl/id:' \
+  | grep -vE "^(${ASSET_ALLOWLIST})$" || true)"
 if [ -n "$hits" ]; then
   note "ABORT: unexpected binary/asset paths:"; note "$hits"; fail=1
 else

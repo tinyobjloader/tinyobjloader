@@ -38,6 +38,23 @@ static void fs_free(void *ud, void *p, size_t s) {
 static const char g_obj[] =
     "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvn 0 0 1\nf 1 2 3 4\nl 1 2\np 3\n";
 
+typedef struct fs_mem_io {
+  const uint8_t *data;
+  size_t len;
+  size_t pos;
+} fs_mem_io;
+
+static tobj_result fs_mem_read(void *ud, uint8_t *dst, size_t dst_size,
+                               size_t *bytes_read) {
+  fs_mem_io *m = (fs_mem_io *)ud;
+  size_t left = m->len - m->pos;
+  size_t n = left < dst_size ? left : dst_size;
+  for (size_t i = 0; i < n; i++) dst[i] = m->data[m->pos + i];
+  m->pos += n;
+  *bytes_read = n;
+  return TOBJ_OK;
+}
+
 int main(void) {
   tobj_allocator a;
   a.alloc = fs_alloc;
@@ -53,10 +70,17 @@ int main(void) {
   size_t len = 0;
   while (g_obj[len]) len++;
 
+  fs_mem_io mem;
+  mem.data = (const uint8_t *)g_obj;
+  mem.len = len;
+  mem.pos = 0;
+  tobj_io_callbacks io;
+  io.read = fs_mem_read;
+  io.close = 0;
+  io.user_data = &mem;
+
   tobj_scene_f sc;
-  tobj_result r =
-      tobj_load_obj_from_memory_f(&sc, (const uint8_t *)g_obj, len, &cfg,
-                                  (tobj_diag *)0);
+  tobj_result r = tobj_load_obj_from_io_f(&sc, &io, &cfg, (tobj_diag *)0);
   if (r != TOBJ_OK) return 1;
   /* quad -> 2 triangles -> 6 indices */
   int ok = (sc.num_shapes == 1 && sc.shapes[0].mesh.num_indices == 6 &&

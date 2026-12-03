@@ -21,7 +21,7 @@
   `RoundsTo`.  That refinement step is validated empirically (byte-identical
   to `%.17g` on the corpus, 400k random doubles round-trip, real scenes
   round-trip through the loader in `tests/write_tester.c`).  Stating a
-  `sorry`-backed refinement theorem would overstate what is verified, so none
+  placeholder-backed refinement theorem would overstate what is verified, so none
   is stated here.
 -/
 import Obj.Basic

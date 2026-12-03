@@ -277,6 +277,106 @@ typedef tobj_material_list_f tobj_material_list;
 #define tobj_material_get_param(...) tobj_material_get_param_f(__VA_ARGS__)
 #endif
 
+/* ======================================================================= */
+/* Verified core API (precision-independent, allocation-free)              */
+/* ======================================================================= */
+/*
+ * The OBJ geometry parser that tobj_load_obj_* is built on, exposed directly.
+ * It is the code verified in formal/ (Lean 4): byte offsets into the input
+ * instead of interior pointers, no allocator, no callbacks, no threads.
+ *
+ * Usage is two-pass:
+ *   1. tobj_core_parse(buf, len, &lim, NULL, &counts)   -- count only
+ *   2. allocate every array of tobj_core_out from `counts`, set its caps
+ *   3. tobj_core_parse(buf, len, &lim, &out, &counts)   -- fill
+ * Names (g/o, usemtl, mtllib) are returned as (offset, length) into `buf`.
+ * Reals are parsed as double; positions/normals/... are stored as double.
+ */
+
+/* Warning codes recorded by the core (the loader turns them into text). */
+typedef enum tobj_core_warn_code {
+  TOBJ_CORE_W_FEW_V = 1,      /* 'v' with fewer than 3 components */
+  TOBJ_CORE_W_BAD_INDEX = 2,  /* invalid vertex index in face/line/point */
+  TOBJ_CORE_W_DEGEN_FACE = 3, /* face with < 3 corners (dropped) */
+  TOBJ_CORE_W_DEGEN_LINE = 4  /* line with < 2 corners (dropped) */
+} tobj_core_warn_code;
+
+typedef enum tobj_core_event_kind {
+  TOBJ_CORE_EV_MTLLIB = 1,
+  TOBJ_CORE_EV_USEMTL = 2
+} tobj_core_event_kind;
+
+/* Record kinds of the output stream. */
+typedef enum tobj_core_rec_kind {
+  TOBJ_CORE_R_V = 1,   /* d[0..7] = up to 8 numbers (0 if absent), code = VF_* */
+  TOBJ_CORE_R_VT = 2,  /* d[0..2] = u v w (0 if absent), code = VF_W if w */
+  TOBJ_CORE_R_VN = 3,  /* d[0..2] = x y z (0 if absent) */
+  TOBJ_CORE_R_FC = 4,  /* i[0..2] = vertex, normal, texcoord index (face corner) */
+  TOBJ_CORE_R_F = 5,   /* end of face: code = arity, i[0] = all vertex indices in
+                          [0, #v) (else fan fallback), u[0] = usemtl event + 1
+                          (0 = none), u[1] = smoothing group, u[2] = line */
+  TOBJ_CORE_R_LC = 6,  /* polyline corner (as FC) */
+  TOBJ_CORE_R_L = 7,   /* end of polyline: code = corner count */
+  TOBJ_CORE_R_PC = 8,  /* point (as FC) */
+  TOBJ_CORE_R_SEG = 9, /* g / o: u[0] = name offset, u[1] = name length, u[2] = line */
+  TOBJ_CORE_R_EV = 10, /* mtllib / usemtl: code = kind, u[0..1] = text, u[2] = line */
+  TOBJ_CORE_R_W = 11,  /* warning: code = tobj_core_warn_code, u[0] = line */
+  TOBJ_CORE_R_JW = 12, /* vw joint/weight: i[0] = joint, d[1] = weight */
+  TOBJ_CORE_R_VW = 13, /* vw (after its JW records): code = negative?, u[0] =
+                          |vertex id|, u[1] = number of JW records */
+  TOBJ_CORE_R_T = 14,  /* `t` line verbatim: u[0] = offset, u[1] = length, u[2] = line */
+  TOBJ_CORE_R_SKEL = 15 /* `skel_*` line verbatim: u[0] = offset, u[1] = length,
+                           u[2] = line */
+} tobj_core_rec_kind;
+
+/* VF_* bits of R_V / R_VT */
+#define TOBJ_CORE_VF_W 1u /* v: 4-number form (weight = d[3]); vt: 3rd number */
+#define TOBJ_CORE_VF_C 2u /* v: 6/7-number form (color = d[3..5]) */
+
+typedef struct tobj_core_limits {
+  size_t vertices;   /* max 'v' lines */
+  size_t arity;      /* max corners per face / line */
+  size_t line_bytes; /* max bytes per line */
+} tobj_core_limits;
+
+/* One output record (112 bytes, no padding). */
+typedef struct tobj_core_rec {
+  uint32_t kind; /* tobj_core_rec_kind */
+  uint32_t code;
+  int32_t i[3];
+  uint32_t pad;
+  uint64_t u[3];
+  double d[8];
+} tobj_core_rec;
+
+/* Parse an OBJ buffer into a stream of records. With out == NULL only
+ * *nrec is produced; otherwise the first min(cap, *nrec) records are written
+ * (call once with NULL, allocate *nrec records, call again). Returns TOBJ_OK,
+ * TOBJ_ERR_LIMIT_EXCEEDED or TOBJ_ERR_PARSE (malformed vw); *err_line names
+ * the offending line (0 if none). Names are (offset, length) into buf. */
+TOBJ_API tobj_result tobj_core_parse(const uint8_t *buf, size_t len,
+                                     const tobj_core_limits *lim,
+                                     tobj_core_rec *out, size_t cap,
+                                     size_t *nrec, size_t *err_line);
+
+/* Allocation-free flat loader: parse into caller-provided `rec`/`corners`/
+ * `arity`/`posok`/`pts` buffers and return the parsed record stream.  This is
+ * the allocation-free counterpart to the arena-backed scene loaders: all
+ * buffers must be sized from a preceding NULL-output tobj_core_parse pass
+ * (nrec records, 3*nfc corners, nf arity/posok entries, 3*nv reals). */
+TOBJ_API tobj_result tobj_core_load_flat_f(const uint8_t *buf, size_t len,
+                                           const tobj_core_limits *lim,
+                                           tobj_core_rec *rec, size_t cap,
+                                           int *corners, uint32_t *arity,
+                                           uint8_t *posok, float *pts,
+                                           size_t *nrec, size_t *err_line);
+TOBJ_API tobj_result tobj_core_load_flat_d(const uint8_t *buf, size_t len,
+                                           const tobj_core_limits *lim,
+                                           tobj_core_rec *rec, size_t cap,
+                                           int *corners, uint32_t *arity,
+                                           uint8_t *posok, double *pts,
+                                           size_t *nrec, size_t *err_line);
+
 /* Single fuzz entry (uses the float family internally). */
 TOBJ_API int tobj_fuzz_one(const uint8_t *data, size_t size);
 
