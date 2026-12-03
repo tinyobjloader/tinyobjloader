@@ -81,6 +81,14 @@ def execInstr (_p : Prog) (s : State) : Instr → Res (Outcome × State)
           | .ub => .ub
           | .timeout => .timeout
       | _, _ => .ub
+  | .ffma dst a b c =>
+      match s.locals a, s.locals b, s.locals c with
+      | some va, some vb, some vc =>
+          match Memory.evalFma va vb vc with
+          | .ok v => .ok (.normal, { s with locals := s.locals.upd dst v })
+          | .ub => .ub
+          | .timeout => .timeout
+      | _, _, _ => .ub
   | .fun dst op t src =>
       match s.locals src with
       | some va =>
