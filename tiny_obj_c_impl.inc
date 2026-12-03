@@ -51,8 +51,8 @@ typedef struct TOBJ_T(tobj_builder) {
   tobj_vec l_idx;    /* tobj_index */
   tobj_vec l_cnt;    /* int per-line counts */
   tobj_vec p_idx;    /* tobj_index */
-  tobj_vec t_lines;  /* const char* (interned `t` lines) */
-  tobj_vec t_tags;   /* TOBJ_T(tobj_tag) */
+  tobj_vec t_lines;    /* const char* (interned `t` lines) */
+  tobj_vec t_tags;     /* TOBJ_T(tobj_tag) */
   tobj_vec skel_lines; /* const char* (interned `skel_*` lines, file scope) */
 
   /* per-face scratch (reused) */
@@ -90,6 +90,10 @@ typedef struct TOBJ_T(tobj_builder) {
    * running counts instead of the (already full) attrib arrays */
   bool prefilled;
   size_t run_numv, run_numvt, run_numvn, run_numvp;
+
+  /* skin weights produced by the core loader (arena-owned) */
+  TOBJ_T(tobj_skin_weight) * core_skin;
+  size_t core_num_skin;
 } TOBJ_T(tobj_builder);
 
 /* Counts used for index fixup: running counts in MT pass 2, else live counts. */
@@ -106,6 +110,20 @@ static size_t TOBJ_T(cnt_vn)(TOBJ_T(tobj_builder) * b) {
 static bool TOBJ_T(b_fail)(TOBJ_T(tobj_builder) * b, tobj_result e) {
   if (b->err == TOBJ_OK) b->err = e;
   return false;
+}
+
+/* Records -> tessellator points (verified glue): the first three numbers of each
+ * `v` record, narrowed to TOBJ_REAL, in record order. */
+static void TOBJ_T(tobj_core_point_input)(const tobj_core_rec *rec, size_t nrec, TOBJ_REAL *pts) {
+  size_t iv = 0;
+  for (size_t k = 0; k < nrec; k = k + 1) {
+    if (rec[k].kind == TOBJ_CORE_R_V) {
+      pts[3 * iv + 0] = (TOBJ_REAL)rec[k].d[0];
+      pts[3 * iv + 1] = (TOBJ_REAL)rec[k].d[1];
+      pts[3 * iv + 2] = (TOBJ_REAL)rec[k].d[2];
+      iv = iv + 1;
+    }
+  }
 }
 
 static void TOBJ_T(b_warn)(TOBJ_T(tobj_builder) * b, const char *msg) {
@@ -282,13 +300,15 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
   if (!do_tri) {
     if (b->m_idx.count + arity > b->caps.indices)
       return TOBJ_T(b_fail)(b, TOBJ_ERR_LIMIT_EXCEEDED);
-    if (!tobj_vec_append(&b->m_idx, corners, arity, b->alloc))
-      return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool idx_ok = tobj_vec_append(&b->m_idx, corners, arity, b->alloc);
+    if (!idx_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
     unsigned fv = (unsigned)tobj_size_to_int(arity);
-    if (!tobj_vec_append(&b->m_fv, &fv, 1, b->alloc) ||
-        !tobj_vec_append(&b->m_mid, &b->cur_material, 1, b->alloc) ||
-        !tobj_vec_append(&b->m_sg, &b->cur_smooth, 1, b->alloc))
-      return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool fv_ok = tobj_vec_append(&b->m_fv, &fv, 1, b->alloc);
+    if (!fv_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool mid_ok = tobj_vec_append(&b->m_mid, &b->cur_material, 1, b->alloc);
+    if (!mid_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool sg_ok = tobj_vec_append(&b->m_sg, &b->cur_smooth, 1, b->alloc);
+    if (!sg_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
     b->cur_has_prims = true;
     return true;
   }
@@ -306,14 +326,14 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
 
   uint32_t ntri = (uint32_t)(arity - 2u);
   b->tris.count = 0;
-  if (!tobj_vec_reserve(&b->tris, (size_t)ntri * 3u, b->alloc))
-    return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+  bool tris_ok = tobj_vec_reserve(&b->tris, (size_t)ntri * 3u, b->alloc);
+  if (!tris_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
   uint32_t *tri = (uint32_t *)b->tris.data;
 
   if (pos_ok) {
     b->ringpos.count = 0;
-    if (!tobj_vec_reserve(&b->ringpos, arity * 3u, b->alloc))
-      return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool ring_ok = tobj_vec_reserve(&b->ringpos, arity * 3u, b->alloc);
+    if (!ring_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
     TOBJ_REAL *rp = (TOBJ_REAL *)b->ringpos.data;
     const TOBJ_REAL *vsrc = (const TOBJ_REAL *)b->av.data;
     for (size_t k = 0; k < arity; k++) {
@@ -323,8 +343,8 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
       rp[3 * k + 2] = vsrc[3 * vi + 2];
     }
     size_t need_scratch = tobj_tess_scratch_size((uint32_t)arity);
-    if (!tobj_vec_reserve(&b->tscratch, need_scratch, b->alloc))
-      return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool scratch_ok = tobj_vec_reserve(&b->tscratch, need_scratch, b->alloc);
+    if (!scratch_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
 
     TOBJ_T(tobj_tess_desc) desc;
     tobj_memset(&desc, 0, sizeof desc);
@@ -354,8 +374,8 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
     /* Corner copy is done by the allocation-free core that is verified in
      * formal/Obj/C/Proofs/ObjEmitFace.lean (emit_face_core_f_exs). */
     bool copied;
-    if (!tobj_vec_reserve(&b->m_idx, b->m_idx.count + (size_t)ntri * 3u, b->alloc))
-      return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool idx2_ok = tobj_vec_reserve(&b->m_idx, b->m_idx.count + (size_t)ntri * 3u, b->alloc);
+    if (!idx2_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
     copied = TOBJ_T(emit_face_core)(corners, tri, ntri,
                                     (tobj_index *)b->m_idx.data,
                                     &b->m_idx.count, b->m_idx.cap);
@@ -363,10 +383,12 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
   }
   for (uint32_t t = 0; t < ntri; t++) {
     unsigned fv = 3;
-    if (!tobj_vec_append(&b->m_fv, &fv, 1, b->alloc) ||
-        !tobj_vec_append(&b->m_mid, &b->cur_material, 1, b->alloc) ||
-        !tobj_vec_append(&b->m_sg, &b->cur_smooth, 1, b->alloc))
-      return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool fv_ok2 = tobj_vec_append(&b->m_fv, &fv, 1, b->alloc);
+    if (!fv_ok2) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool mid_ok2 = tobj_vec_append(&b->m_mid, &b->cur_material, 1, b->alloc);
+    if (!mid_ok2) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool sg_ok2 = tobj_vec_append(&b->m_sg, &b->cur_smooth, 1, b->alloc);
+    if (!sg_ok2) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
   }
   b->cur_has_prims = true;
   return true;
@@ -1134,6 +1156,10 @@ static bool TOBJ_T(handle_freeform)(TOBJ_T(tobj_builder) * b, const char *tok,
   return true;
 }
 
+/* ----------------------------------------------------------------------- */
+/* line dispatch                                                           */
+/* ----------------------------------------------------------------------- */
+
 /* `t <name> <ni>/<nf>/<ns> args...`: keep the line verbatim; also record it as a
  * generic tag when its counts and arguments parse (subdivision meaning and
  * checking: tobj_subd.h). */
@@ -1216,10 +1242,6 @@ malformed:
   TOBJ_T(b_warn)(b, "tinyobjc: malformed `t` line (kept in tag_lines only)\n");
   return true;
 }
-
-/* ----------------------------------------------------------------------- */
-/* line dispatch                                                           */
-/* ----------------------------------------------------------------------- */
 
 static bool TOBJ_T(dispatch_line)(TOBJ_T(tobj_builder) * b, const char *p,
                                   size_t len) {
@@ -1466,18 +1488,7 @@ const char *TOBJ_T(tobj_material_get_param)(const TOBJ_T(tobj_material) * m,
   size_t lo = 0, hi = m->num_unknown_params;
   while (lo < hi) {
     size_t mid = lo + (hi - lo) / 2;
-    const char *k = m->unknown_params[mid].key;
-    /* strcmp without libc */
-    size_t i = 0;
-    int cmp = 0;
-    for (;; i++) {
-      unsigned char a = (unsigned char)k[i], bb = (unsigned char)key[i];
-      if (a != bb) {
-        cmp = (int)a - (int)bb;
-        break;
-      }
-      if (!a) break;
-    }
+    int cmp = tobj_strcmp(m->unknown_params[mid].key, key);
     if (cmp == 0) return m->unknown_params[mid].value;
     if (cmp < 0)
       lo = mid + 1;
@@ -1707,10 +1718,348 @@ static bool TOBJ_T(mt_prepass)(TOBJ_T(tobj_builder) * b, const tobj_vec *lines,
 }
 #endif /* TOBJ_ENABLE_MULTITHREADING */
 
-tobj_result TOBJ_T(tobj_load_obj_from_memory)(TOBJ_T(tobj_scene) * out,
-                                              const uint8_t *buf, size_t len,
-                                              const tobj_load_config *cfg,
-                                              tobj_diag *diag) {
+/* ----------------------------------------------------------------------- */
+/* loader on top of the verified core (tobj_core_parse + tobj_tess_faces)  */
+/* ----------------------------------------------------------------------- */
+
+static const char *TOBJ_T(core_warn_text)(uint32_t code) {
+  if (code == TOBJ_CORE_W_FEW_V)
+    return "tinyobjc: 'v' with fewer than 3 components\n";
+  if (code == TOBJ_CORE_W_BAD_INDEX)
+    return "tinyobjc: invalid vertex index in face\n";
+  if (code == TOBJ_CORE_W_DEGEN_FACE)
+    return "tinyobjc: degenerate face (<3 vertices)\n";
+  return "tinyobjc: degenerate line (<2 vertices)\n";
+}
+
+static bool TOBJ_T(core_append_reals)(tobj_vec *dst, const double *src,
+                                      size_t n, const tobj_allocator *a) {
+  if (n == 0) return true;
+  if (!tobj_vec_reserve(dst, dst->count + n, a)) return false;
+  TOBJ_REAL *d = (TOBJ_REAL *)dst->data + dst->count;
+  for (size_t i = 0; i < n; i++) d[i] = (TOBJ_REAL)src[i];
+  dst->count += n;
+  return true;
+}
+
+/* Runs the verified core (record stream) and rebuilds the builder state
+ * (attributes, materials, shapes, diagnostics) exactly as the legacy line
+ * dispatcher would. */
+static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
+                              size_t len) {
+  const tobj_allocator *a = b->alloc;
+  tobj_core_limits lim;
+  lim.vertices = b->caps.vertices;
+  lim.arity = b->caps.arity;
+  lim.line_bytes = b->caps.line_bytes;
+
+  tobj_core_rec *rec = NULL;
+  size_t nrec = 0, eline = 0, nrec2 = 0, eline2 = 0;
+  TOBJ_REAL *pts = NULL, *ring = NULL;
+  void *tscratch = NULL;
+  size_t tscratch_size = 0;
+  tobj_index *fc = NULL;
+  uint32_t *f_arity = NULL, *tri = NULL, *ntri = NULL, *ftri = NULL;
+  uint8_t *f_posok = NULL, *fstat = NULL;
+  size_t *f_toff = NULL;
+  int *ev_id = NULL;
+  size_t nv = 0, nf = 0, nfc = 0, nev = 0, ma = 3, tri_cap = 0;
+
+  tobj_result r = tobj_core_parse(buf, len, &lim, NULL, 0, &nrec, &eline);
+  if (nrec) {
+    size_t bytes;
+    if (!tobj_size_mul(nrec, sizeof(tobj_core_rec), &bytes)) goto fail_alloc;
+    rec = (tobj_core_rec *)tobj_alloc(a, bytes, 16);
+    if (!rec) goto fail_alloc;
+  }
+  tobj_result r2 = tobj_core_parse(buf, len, &lim, rec, nrec, &nrec2, &eline2);
+  if (r2 != r || nrec2 != nrec || eline2 != eline) {
+    TOBJ_T(b_fail)(b, TOBJ_ERR_INVALID_ARG);
+    goto done;
+  }
+
+  /* sizes */
+  for (size_t k = 0; k < nrec; k++) {
+    uint32_t kd = rec[k].kind;
+    if (kd == TOBJ_CORE_R_V) nv++;
+    else if (kd == TOBJ_CORE_R_FC) nfc++;
+    else if (kd == TOBJ_CORE_R_F) {
+      nf++;
+      if (rec[k].code > ma) ma = rec[k].code;
+      tri_cap += 3u * (size_t)(rec[k].code - 2u);
+    } else if (kd == TOBJ_CORE_R_EV) nev++;
+  }
+
+  /* faces + triangulation (verified tobj_tess_faces) */
+  if (nf) {
+    fc = (tobj_index *)tobj_alloc(a, nfc * sizeof(tobj_index), 16);
+    f_arity = (uint32_t *)tobj_alloc(a, nf * sizeof(uint32_t), 16);
+    f_posok = (uint8_t *)tobj_alloc(a, nf, 16);
+    if (!fc || !f_arity || !f_posok) goto fail_alloc;
+    tobj_core_face_input(rec, nrec, &fc[0].vertex_index, f_arity, f_posok);
+    if (b->triangulate) {
+      size_t np = 3 * nv;
+      pts = (TOBJ_REAL *)tobj_alloc(a, (np ? np : 1) * sizeof(TOBJ_REAL), 16);
+      ring = (TOBJ_REAL *)tobj_alloc(a, 3 * ma * sizeof(TOBJ_REAL), 16);
+      tscratch_size = tobj_tess_scratch_size((uint32_t)ma);
+      tscratch = tobj_alloc(a, tscratch_size, 16);
+      ftri = (uint32_t *)tobj_alloc(a, 3 * ma * sizeof(uint32_t), 16);
+      tri = (uint32_t *)tobj_alloc(a, (tri_cap ? tri_cap : 1) * sizeof(uint32_t), 16);
+      ntri = (uint32_t *)tobj_alloc(a, nf * sizeof(uint32_t), 16);
+      fstat = (uint8_t *)tobj_alloc(a, nf, 16);
+      f_toff = (size_t *)tobj_alloc(a, nf * sizeof(size_t), 16);
+      if (!pts || !ring || !tscratch || !ftri || !tri || !ntri || !fstat || !f_toff) goto fail_alloc;
+      TOBJ_T(tobj_core_point_input)(rec, nrec, pts);
+      tobj_memset(ring, 0, 3 * ma * sizeof(TOBJ_REAL)); /* ring cells start finite */
+      size_t used = 0;
+      if (TOBJ_T(tobj_tess_faces)(pts, nv, &fc[0].vertex_index,
+                                  sizeof(tobj_index) / sizeof(int), f_arity,
+                                  f_posok, nf, ring, 3 * ma, tscratch,
+                                  tscratch_size, ftri, tri, tri_cap, ntri, fstat,
+                                  &used) != 0) {
+        TOBJ_T(b_fail)(b, TOBJ_ERR_INVALID_ARG);
+        goto done;
+      }
+      size_t acc = 0;
+      for (size_t f = 0; f < nf; f++) {
+        f_toff[f] = acc;
+        acc += 3u * (size_t)ntri[f];
+      }
+    }
+  }
+  if (nev) {
+    ev_id = (int *)tobj_alloc(a, nev * sizeof(int), 16);
+    if (!ev_id) goto fail_alloc;
+  }
+
+  /* attributes (lazy weight / color / texcoord-w arrays, legacy semantics) */
+  {
+    bool any_w = false, any_c = false, any_tw = false;
+    for (size_t k = 0; k < nrec; k++) {
+      if (rec[k].kind == TOBJ_CORE_R_V) {
+        if (rec[k].code & TOBJ_CORE_VF_W) any_w = true;
+        if (rec[k].code & TOBJ_CORE_VF_C) any_c = true;
+      } else if (rec[k].kind == TOBJ_CORE_R_VT && (rec[k].code & TOBJ_CORE_VF_W)) {
+        any_tw = true;
+      }
+    }
+    bool want_c = b->cfg->store_vertex_colors && any_c;
+    if (want_c) b->color_seen = true;
+    for (size_t k = 0; k < nrec; k++) {
+      const tobj_core_rec *q = &rec[k];
+      if (q->kind == TOBJ_CORE_R_V) {
+        double w = (q->code & TOBJ_CORE_VF_W) ? q->d[3] : 1.0;
+        double c3[3] = {1.0, 1.0, 1.0};
+        if (q->code & TOBJ_CORE_VF_C) {
+          c3[0] = q->d[3];
+          c3[1] = q->d[4];
+          c3[2] = q->d[5];
+        }
+        if (!TOBJ_T(core_append_reals)(&b->av, q->d, 3, a) ||
+            (any_w && !TOBJ_T(core_append_reals)(&b->avw, &w, 1, a)) ||
+            (want_c && !TOBJ_T(core_append_reals)(&b->acol, c3, 3, a)))
+          goto fail_alloc;
+      } else if (q->kind == TOBJ_CORE_R_VT) {
+        if (!TOBJ_T(core_append_reals)(&b->avt, q->d, 2, a) ||
+            (any_tw && !TOBJ_T(core_append_reals)(&b->avtw, q->d + 2, 1, a)))
+          goto fail_alloc;
+      } else if (q->kind == TOBJ_CORE_R_VN) {
+        if (!TOBJ_T(core_append_reals)(&b->avn, q->d, 3, a)) goto fail_alloc;
+      }
+    }
+  }
+
+  /* sweep: diagnostics, materials, shapes, skin weights -- in record order */
+  {
+    size_t f = 0, cbase = 0, lstart = 0, iev = 0, nsw = 0, njw = 0;
+    for (size_t k = 0; k < nrec; k++)
+      if (rec[k].kind == TOBJ_CORE_R_VW) nsw++;
+      else if (rec[k].kind == TOBJ_CORE_R_JW) njw++;
+    TOBJ_T(tobj_skin_weight) *sw = NULL;
+    TOBJ_T(tobj_joint_weight) *jw = NULL;
+    if (nsw) {
+      sw = (TOBJ_T(tobj_skin_weight) *)tobj_arena_alloc(b->arena, nsw * sizeof(*sw), 16);
+      if (!sw) goto fail_alloc;
+    }
+    if (njw) {
+      jw = (TOBJ_T(tobj_joint_weight) *)tobj_arena_alloc(b->arena, njw * sizeof(*jw), 16);
+      if (!jw) goto fail_alloc;
+    }
+    size_t isw = 0, ijw = 0, jw0 = 0;
+    for (size_t k = 0; k < nrec && b->err == TOBJ_OK; k++) {
+      const tobj_core_rec *q = &rec[k];
+      switch (q->kind) {
+        case TOBJ_CORE_R_W:
+          b->line = (size_t)q->u[0];
+          TOBJ_T(b_warn)(b, TOBJ_T(core_warn_text)(q->code));
+          break;
+        case TOBJ_CORE_R_EV:
+          b->line = (size_t)q->u[2];
+          if (q->code == TOBJ_CORE_EV_USEMTL) {
+            int id = TOBJ_T(mat_find)(b, (const char *)buf + q->u[0], (size_t)q->u[1]);
+            if (id < 0) TOBJ_T(b_warn)(b, "tinyobjc: usemtl references unknown material\n");
+            ev_id[iev] = id;
+          } else {
+            tobj_cursor c;
+            tobj_cur_init(&c, (const char *)buf + q->u[0], (size_t)q->u[1]);
+            ev_id[iev] = -1;
+            if (!TOBJ_T(handle_mtllib)(b, &c)) goto done;
+          }
+          iev++;
+          break;
+        case TOBJ_CORE_R_SEG: {
+          b->line = (size_t)q->u[2];
+          const char *name = tobj_intern(b->arena, (const char *)buf + q->u[0], (size_t)q->u[1]);
+          if (!name) goto fail_alloc;
+          if (!TOBJ_T(new_group)(b, name)) goto done;
+          break;
+        }
+        case TOBJ_CORE_R_T: {
+          /* `t` line verbatim: build a cursor past the keyword and reuse
+           * handle_t so tags/tag_lines match the legacy path exactly. */
+          b->line = (size_t)q->u[2];
+          const char *ln = (const char *)buf + q->u[0];
+          size_t ll = (size_t)q->u[1];
+          tobj_cursor tc;
+          tobj_cur_init(&tc, ln, ll);
+          const char *kt;
+          size_t ktl;
+          if (!tobj_next_token(&tc, &kt, &ktl)) break;
+          if (!TOBJ_T(handle_t)(b, ln, ll, &tc)) goto done;
+          break;
+        }
+        case TOBJ_CORE_R_SKEL: {
+          b->line = (size_t)q->u[2];
+          const char *raw =
+              tobj_intern(b->arena, (const char *)buf + q->u[0], (size_t)q->u[1]);
+          if (!raw) goto fail_alloc;
+          const char **slot = (const char **)tobj_vec_push(&b->skel_lines, a);
+          if (!slot) goto fail_alloc;
+          *slot = raw;
+          break;
+        }
+        case TOBJ_CORE_R_F: {
+          b->line = (size_t)q->u[2];
+          size_t n = q->code;
+          const tobj_index *cs = fc + cbase;
+          cbase += n;
+          int mid = q->u[0] ? ev_id[q->u[0] - 1] : -1;
+          unsigned sgid = (unsigned)q->u[1];
+          if (b->m_fv.count >= b->caps.faces) {
+            TOBJ_T(b_fail)(b, TOBJ_ERR_LIMIT_EXCEEDED);
+            goto done;
+          }
+          if (!(b->triangulate && n > 3u)) {
+            if (b->m_idx.count + n > b->caps.indices) {
+              TOBJ_T(b_fail)(b, TOBJ_ERR_LIMIT_EXCEEDED);
+              goto done;
+            }
+            unsigned fv = (unsigned)tobj_size_to_int(n);
+            if (!tobj_vec_append(&b->m_idx, cs, n, a) ||
+                !tobj_vec_append(&b->m_fv, &fv, 1, a) ||
+                !tobj_vec_append(&b->m_mid, &mid, 1, a) ||
+                !tobj_vec_append(&b->m_sg, &sgid, 1, a))
+              goto fail_alloc;
+          } else {
+            if (fstat[f] == TOBJ_TESS_FACE_FAN)
+              TOBJ_T(b_warn)(b, "tinyobjc: face with invalid vertex index; fan fallback\n");
+            else if (fstat[f] == TOBJ_TESS_FACE_DEGENERATE)
+              TOBJ_T(b_warn)(b, "tinyobjc: degenerate polygon triangulated best-effort\n");
+            uint32_t nt = ntri[f];
+            if (b->m_idx.count + (size_t)nt * 3u > b->caps.indices) {
+              TOBJ_T(b_fail)(b, TOBJ_ERR_LIMIT_EXCEEDED);
+              goto done;
+            }
+            if (nt > 0) {
+              if (!tobj_vec_reserve(&b->m_idx, b->m_idx.count + (size_t)nt * 3u, a))
+                goto fail_alloc;
+              if (!TOBJ_T(emit_face_core)(cs, tri + f_toff[f], nt,
+                                          (tobj_index *)b->m_idx.data,
+                                          &b->m_idx.count, b->m_idx.cap))
+                goto fail_alloc;
+            }
+            for (uint32_t t = 0; t < nt; t++) {
+              unsigned fv = 3;
+              if (!tobj_vec_append(&b->m_fv, &fv, 1, a) ||
+                  !tobj_vec_append(&b->m_mid, &mid, 1, a) ||
+                  !tobj_vec_append(&b->m_sg, &sgid, 1, a))
+                goto fail_alloc;
+            }
+          }
+          b->cur_has_prims = true;
+          f++;
+          break;
+        }
+        case TOBJ_CORE_R_LC: {
+          tobj_index ix = {q->i[0], q->i[1], q->i[2]};
+          if (!tobj_vec_append(&b->l_idx, &ix, 1, a)) goto fail_alloc;
+          break;
+        }
+        case TOBJ_CORE_R_L: {
+          int icnt = tobj_size_to_int(q->code);
+          if (!tobj_vec_append(&b->l_cnt, &icnt, 1, a)) goto fail_alloc;
+          lstart = b->l_idx.count;
+          b->cur_has_prims = true;
+          break;
+        }
+        case TOBJ_CORE_R_PC: {
+          tobj_index ix = {q->i[0], q->i[1], q->i[2]};
+          if (!tobj_vec_append(&b->p_idx, &ix, 1, a)) goto fail_alloc;
+          b->cur_has_prims = true;
+          break;
+        }
+        case TOBJ_CORE_R_JW:
+          jw[ijw].joint_id = q->i[0];
+          jw[ijw].weight = (TOBJ_REAL)q->d[1];
+          ijw++;
+          break;
+        case TOBJ_CORE_R_VW:
+          sw[isw].vertex_id = q->code ? -(int)q->u[0] : (int)q->u[0];
+          sw[isw].num_weights = (size_t)q->u[1];
+          sw[isw].weights = q->u[1] ? jw + jw0 : NULL;
+          jw0 = ijw;
+          isw++;
+          break;
+        default:
+          break;
+      }
+    }
+    (void)lstart;
+    if (b->err == TOBJ_OK && nsw) {
+      b->core_skin = sw;
+      b->core_num_skin = nsw;
+    }
+  }
+  if (r != TOBJ_OK) {
+    b->line = eline;
+    TOBJ_T(b_fail)(b, r);
+    goto done;
+  }
+  b->line = 0;
+  if (!TOBJ_T(finalize_shape)(b)) goto done;
+  goto done;
+
+fail_alloc:
+  TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+done:
+  tobj_free(a, rec, nrec * sizeof(tobj_core_rec));
+  tobj_free(a, fc, 0);
+  tobj_free(a, f_arity, 0);
+  tobj_free(a, f_posok, 0);
+  tobj_free(a, pts, 0);
+  tobj_free(a, ring, 0);
+  tobj_free(a, tscratch, tscratch_size);
+  tobj_free(a, ftri, 0);
+  tobj_free(a, tri, 0);
+  tobj_free(a, ntri, 0);
+  tobj_free(a, fstat, 0);
+  tobj_free(a, f_toff, 0);
+  tobj_free(a, ev_id, 0);
+}
+
+tobj_result TOBJ_T(tobj_load_obj_from_memory)(
+    TOBJ_T(tobj_scene) * out, const uint8_t *buf, size_t len,
+    const tobj_load_config *cfg, tobj_diag *diag) {
   if (!out) return TOBJ_ERR_INVALID_ARG;
   tobj_memset(out, 0, sizeof *out);
   if (!buf && len) return TOBJ_ERR_INVALID_ARG;
@@ -1746,30 +2095,48 @@ tobj_result TOBJ_T(tobj_load_obj_from_memory)(TOBJ_T(tobj_scene) * out,
 
   tobj_vec lines;
   tobj_vec_init(&lines, sizeof(tobj_line));
-  if (!tobj_build_line_index(buf, len, &lines, &alloc)) {
-    b.err = TOBJ_ERR_ALLOC;
-  }
 
-  const char *base = (const char *)buf;
-
+  /* The verified core handles everything except free-form geometry and the
+   * multithreaded prepass, which stay on the legacy line dispatcher. */
+  bool use_core = !cfg->parse_freeform;
 #ifdef TOBJ_ENABLE_MULTITHREADING
-  if (b.err == TOBJ_OK) {
+  {
     int T = cfg->num_threads < 0 ? (int)tobj_hw_threads() : cfg->num_threads;
-    if (T > 64) T = 64;
-    /* Only worth threading on sizeable inputs. */
-    if (T > 1 && lines.count >= (size_t)(256 * T)) {
-      TOBJ_T(mt_prepass)(&b, &lines, base, T);
-    }
+    if (T > 1) use_core = false;
   }
 #endif
+#ifdef TOBJ_FORCE_LEGACY
+  use_core = false; /* differential testing against the legacy dispatcher */
+#endif
 
-  for (size_t i = 0; i < lines.count && b.err == TOBJ_OK; i++) {
-    tobj_line *ln = (tobj_line *)tobj_vec_at(&lines, i);
-    b.line = i + 1;
-    TOBJ_T(dispatch_line)(&b, base + ln->pos, ln->len);
+  if (use_core) {
+    TOBJ_T(load_core)(&b, buf, len);
+  } else {
+    if (!tobj_build_line_index(buf, len, &lines, &alloc)) {
+      b.err = TOBJ_ERR_ALLOC;
+    }
+
+    const char *base = (const char *)buf;
+
+#ifdef TOBJ_ENABLE_MULTITHREADING
+    if (b.err == TOBJ_OK) {
+      int T = cfg->num_threads < 0 ? (int)tobj_hw_threads() : cfg->num_threads;
+      if (T > 64) T = 64;
+      /* Only worth threading on sizeable inputs. */
+      if (T > 1 && lines.count >= (size_t)(256 * T)) {
+        TOBJ_T(mt_prepass)(&b, &lines, base, T);
+      }
+    }
+#endif
+
+    for (size_t i = 0; i < lines.count && b.err == TOBJ_OK; i++) {
+      tobj_line *ln = (tobj_line *)tobj_vec_at(&lines, i);
+      b.line = i + 1;
+      TOBJ_T(dispatch_line)(&b, base + ln->pos, ln->len);
+    }
+
+    if (b.err == TOBJ_OK) TOBJ_T(finalize_shape)(&b);
   }
-
-  if (b.err == TOBJ_OK) TOBJ_T(finalize_shape)(&b);
 
   /* vertex color fallback: fill white if requested and none present */
   if (b.err == TOBJ_OK && cfg->store_vertex_colors &&
@@ -1796,6 +2163,8 @@ tobj_result TOBJ_T(tobj_load_obj_from_memory)(TOBJ_T(tobj_scene) * out,
     TOBJ_FIN_BUF(texcoord_ws, b.avtw);
     TOBJ_FIN_BUF(colors, b.acol);
 #undef TOBJ_FIN_BUF
+    out->attrib.skin_weights = b.core_skin;
+    out->attrib.num_skin_weights = b.core_num_skin;
     out->attrib.num_skel_lines = b.skel_lines.count;
     out->attrib.skel_lines =
         (const char **)tobj_vec_finalize(&b.skel_lines, arena, 16);
@@ -1880,8 +2249,8 @@ tobj_result TOBJ_T(tobj_load_obj_from_io)(TOBJ_T(tobj_scene) * out,
 
   if (io->close) io->close(io->user_data);
   if (r == TOBJ_OK)
-    r = TOBJ_T(tobj_load_obj_from_memory)(out, (const uint8_t *)buf.data,
-                                          buf.count, &cc, diag);
+    r = TOBJ_T(tobj_load_obj_from_memory)(
+        out, (const uint8_t *)buf.data, buf.count, &cc, diag);
   tobj_vec_free(&buf, &alloc);
   return r;
 }
@@ -2174,4 +2543,20 @@ tobj_result TOBJ_T(tobj_load_obj_with_callbacks)(
   tobj_arena_destroy(arena);
   tobj_free(&alloc, arena, sizeof(tobj_arena));
   return b.err;
+}
+
+/* Flat parse+faces+points entry point (verified slice; both precisions).
+ * The linkage is overridable so tiny_obj_c.c can expose it as a public
+ * allocation-free replacement for the arena-backed loader. */
+#ifndef TOBJ_CORE_LOAD_FLAT_LINKAGE
+#define TOBJ_CORE_LOAD_FLAT_LINKAGE static
+#endif
+TOBJ_CORE_LOAD_FLAT_LINKAGE tobj_result TOBJ_T(tobj_core_load_flat)(const uint8_t *buf, size_t len,
+    const tobj_core_limits *lim, tobj_core_rec *rec, size_t cap,
+    int *corners, uint32_t *arity, uint8_t *posok, TOBJ_REAL *pts,
+    size_t *nrec, size_t *eline) {
+  tobj_result r = tobj_core_parse(buf, len, lim, rec, cap, nrec, eline);
+  tobj_core_face_input(rec, *nrec, corners, arity, posok);
+  TOBJ_T(tobj_core_point_input)(rec, *nrec, pts);
+  return r;
 }

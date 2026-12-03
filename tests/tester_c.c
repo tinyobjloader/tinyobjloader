@@ -32,16 +32,6 @@ static int mesh_consistent_f(const tobj_scene_f *sc) {
   return 1;
 }
 
-static const char *load_string_f(const char *obj, tobj_scene_f *sc,
-                                  bool triangulate) {
-  tobj_load_config cfg = tobj_default_config();
-  cfg.triangulate = triangulate;
-  tobj_result r =
-      tobj_load_obj_from_memory_f(sc, (const uint8_t *)obj, strlen(obj), &cfg,
-                                  NULL);
-  return tobj_result_string(r);
-}
-
 typedef struct mem_io {
   const uint8_t *data;
   size_t len;
@@ -63,6 +53,30 @@ static tobj_result mem_io_read(void *ud, uint8_t *dst, size_t dst_size,
 }
 
 static void mem_io_close(void *ud) { ((mem_io *)ud)->closed = 1; }
+
+static tobj_result load_memory_f(const uint8_t *buf, size_t len,
+                                 const tobj_load_config *cfg,
+                                 tobj_scene_f *sc) {
+  mem_io mio;
+  mio.data = buf;
+  mio.len = len;
+  mio.pos = 0;
+  mio.chunk = 0;
+  mio.closed = 0;
+  tobj_io_callbacks io;
+  io.read = mem_io_read;
+  io.close = mem_io_close;
+  io.user_data = &mio;
+  return tobj_load_obj_from_io_f(sc, &io, cfg, NULL);
+}
+
+static const char *load_string_f(const char *obj, tobj_scene_f *sc,
+                                  bool triangulate) {
+  tobj_load_config cfg = tobj_default_config();
+  cfg.triangulate = triangulate;
+  tobj_result r = load_memory_f((const uint8_t *)obj, strlen(obj), &cfg, sc);
+  return tobj_result_string(r);
+}
 
 static tobj_result io_overreport_read(void *ud, uint8_t *dst, size_t dst_size,
                                       size_t *bytes_read) {
@@ -128,6 +142,48 @@ static void test_both_precisions(void) {
   tobj_scene_free_d(&sd);
 }
 
+static void test_core_load_flat_both_precisions(void) {
+  const char *obj =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+      "vt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\n"
+      "f 1/1/1 2/2/1 3/3/1\n";
+  const uint8_t *buf = (const uint8_t *)obj;
+  size_t len = strlen(obj);
+  tobj_core_limits lim;
+  lim.vertices = 3;
+  lim.arity = 3;
+  lim.line_bytes = 64;
+
+  /* Fixed buffers deliberately exceed this input's needs. */
+  tobj_core_rec rec[32];
+  int corners[32];
+  uint32_t arity[4];
+  uint8_t posok[4];
+  float pts_f[32];
+  double pts_d[32];
+  size_t nrec_f = 0, nrec_d = 0, eline_f = 0, eline_d = 0;
+  size_t cap = sizeof rec / sizeof rec[0];
+
+  TEST_CHECK(tobj_core_load_flat_f(buf, len, &lim, rec, cap, corners, arity,
+                                   posok, pts_f, &nrec_f, &eline_f) == TOBJ_OK);
+  TEST_CHECK(tobj_core_load_flat_d(buf, len, &lim, rec, cap, corners, arity,
+                                   posok, pts_d, &nrec_d, &eline_d) == TOBJ_OK);
+  TEST_CHECK(nrec_f == 11 && nrec_d == 11);
+  TEST_CHECK(eline_f == 0 && eline_d == 0);
+  if (nrec_f != 11 || nrec_d != 11) return;
+  TEST_CHECK(rec[0].kind == TOBJ_CORE_R_V);
+  TEST_CHECK(rec[nrec_d - 1].kind == TOBJ_CORE_R_F);
+  TEST_CHECK(rec[nrec_d - 1].code == 3);
+
+  const int want_corners[9] = {0, 0, 0, 1, 0, 1, 2, 0, 2};
+  const float want_pts_f[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+  const double want_pts_d[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+  TEST_CHECK(memcmp(corners, want_corners, sizeof want_corners) == 0);
+  TEST_CHECK(memcmp(pts_f, want_pts_f, sizeof want_pts_f) == 0);
+  TEST_CHECK(memcmp(pts_d, want_pts_d, sizeof want_pts_d) == 0);
+  TEST_CHECK(arity[0] == 3 && posok[0] == 1);
+}
+
 /* ---- targeted regressions --------------------------------------------- */
 
 static void test_quad_triangulation(void) {
@@ -166,8 +222,8 @@ static void test_bom_and_crlf(void) {
   tobj_scene_f sc;
   const char obj[] = "\xEF\xBB\xBFv 0 0 0\r\nv 1 0 0\r\nv 0 1 0\r\nf 1 2 3\r\n";
   tobj_load_config cfg = tobj_default_config();
-  tobj_result r = tobj_load_obj_from_memory_f(&sc, (const uint8_t *)obj,
-                                              sizeof(obj) - 1, &cfg, NULL);
+  tobj_result r = load_memory_f((const uint8_t *)obj, sizeof(obj) - 1, &cfg,
+                                &sc);
   TEST_CHECK(r == TOBJ_OK);
   TEST_CHECK(sc.attrib.vertices.count == 9);
   TEST_CHECK(sc.shapes[0].mesh.num_indices == 3);
@@ -217,12 +273,11 @@ static void test_degenerate_face_skipped(void) {
 static void test_empty_and_garbage(void) {
   tobj_scene_f sc;
   tobj_load_config cfg = tobj_default_config();
-  TEST_CHECK(tobj_load_obj_from_memory_f(&sc, (const uint8_t *)"", 0, &cfg,
-                                         NULL) == TOBJ_OK);
+  TEST_CHECK(load_memory_f((const uint8_t *)"", 0, &cfg, &sc) == TOBJ_OK);
   tobj_scene_free_f(&sc);
   const char *garbage = "\x00\x01\x02 random !!! f f f\n v v v\n 99999999999";
-  TEST_CHECK(tobj_load_obj_from_memory_f(&sc, (const uint8_t *)garbage, 40,
-                                         &cfg, NULL) == TOBJ_OK);
+  TEST_CHECK(load_memory_f((const uint8_t *)garbage, sizeof(garbage) - 1, &cfg,
+                           &sc) == TOBJ_OK);
   tobj_scene_free_f(&sc);
 }
 
@@ -266,15 +321,25 @@ static void test_io_callbacks(void) {
   tobj_scene_free_f(&sc);
 }
 
+static void test_memory_io_embedded_nul(void) {
+  tobj_scene_f sc;
+  const char obj[] = "v 0 0 0\n\0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  tobj_load_config cfg = tobj_default_config();
+  tobj_result r = load_memory_f((const uint8_t *)obj, sizeof(obj) - 1, &cfg, &sc);
+  TEST_CHECK(r == TOBJ_OK);
+  TEST_CHECK(sc.attrib.vertices.count == 9);
+  TEST_CHECK(sc.num_shapes == 1);
+  TEST_CHECK(sc.shapes[0].mesh.num_indices == 3);
+  tobj_scene_free_f(&sc);
+}
+
 static void test_allocator_limit_failure(void) {
   const char *obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
   tobj_load_config cfg = tobj_default_config();
   cfg.allocator = tobj_default_allocator();
   cfg.allocator.max_alloc_size = 16;
   tobj_scene_f sc;
-  tobj_result r =
-      tobj_load_obj_from_memory_f(&sc, (const uint8_t *)obj, strlen(obj), &cfg,
-                                  NULL);
+  tobj_result r = load_memory_f((const uint8_t *)obj, strlen(obj), &cfg, &sc);
   TEST_CHECK(r == TOBJ_ERR_ALLOC);
   TEST_CHECK(sc.num_shapes == 0);
 }
@@ -284,9 +349,7 @@ static void test_input_limit_failure(void) {
   tobj_load_config cfg = tobj_default_config();
   cfg.max_input_bytes = 4;
   tobj_scene_f sc;
-  tobj_result r =
-      tobj_load_obj_from_memory_f(&sc, (const uint8_t *)obj, strlen(obj), &cfg,
-                                  NULL);
+  tobj_result r = load_memory_f((const uint8_t *)obj, strlen(obj), &cfg, &sc);
   TEST_CHECK(r == TOBJ_ERR_LIMIT_EXCEEDED);
 }
 
@@ -355,9 +418,7 @@ static void test_invalid_allocator_rejected(void) {
   cfg.allocator = tobj_default_allocator();
   cfg.allocator.free = NULL;
   tobj_scene_f sc;
-  tobj_result r =
-      tobj_load_obj_from_memory_f(&sc, (const uint8_t *)obj, strlen(obj), &cfg,
-                                  NULL);
+  tobj_result r = load_memory_f((const uint8_t *)obj, strlen(obj), &cfg, &sc);
   TEST_CHECK(r == TOBJ_ERR_INVALID_ARG);
   TEST_CHECK(sc.num_shapes == 0);
 }
@@ -372,9 +433,7 @@ static void test_allocator_without_calloc_or_realloc(void) {
   cfg.allocator.calloc = NULL;
   cfg.allocator.realloc = NULL;
   tobj_scene_f sc;
-  tobj_result r =
-      tobj_load_obj_from_memory_f(&sc, (const uint8_t *)obj, strlen(obj), &cfg,
-                                  NULL);
+  tobj_result r = load_memory_f((const uint8_t *)obj, strlen(obj), &cfg, &sc);
   TEST_CHECK(r == TOBJ_OK);
   TEST_CHECK(sc.attrib.vertices.count == 27);
   TEST_CHECK(sc.shapes[0].mesh.num_indices == 9);
@@ -384,6 +443,7 @@ static void test_allocator_without_calloc_or_realloc(void) {
 TEST_LIST = {
     {"corpus_loads", test_corpus_loads},
     {"both_precisions", test_both_precisions},
+    {"core_load_flat_both_precisions", test_core_load_flat_both_precisions},
     {"quad_triangulation", test_quad_triangulation},
     {"no_triangulation", test_no_triangulation},
     {"negative_relative_index", test_negative_relative_index},
@@ -395,6 +455,7 @@ TEST_LIST = {
     {"empty_and_garbage", test_empty_and_garbage},
     {"mtl_standalone", test_mtl_standalone},
     {"io_callbacks", test_io_callbacks},
+    {"memory_io_embedded_nul", test_memory_io_embedded_nul},
     {"allocator_limit_failure", test_allocator_limit_failure},
     {"input_limit_failure", test_input_limit_failure},
     {"io_input_limit_exact_and_over", test_io_input_limit_exact_and_over},

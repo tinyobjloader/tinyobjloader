@@ -52,6 +52,13 @@ static void tobj_bn_trim(tobj_bn *a) {
   while (a->n > 1 && a->d[a->n - 1] == 0u) a->n--;
 }
 
+/* dst = src.  The translator has no struct-value assignment, so every copy goes
+   through this loop (limbs then the limb count). */
+static void tobj_bn_copy(tobj_bn *dst, const tobj_bn *src) {
+  for (int i = 0; i < TOBJ_BN_LIMBS; i++) dst->d[i] = src->d[i];
+  dst->n = src->n;
+}
+
 static void tobj_bn_set_u64(tobj_bn *a, uint64_t v) {
   tobj_bn_zero(a);
   if (v == 0u) return;
@@ -85,9 +92,14 @@ static int tobj_bn_mul_small(tobj_bn *a, uint32_t m) {
   return 1;
 }
 
+/* Calls that write memory are statement-level assignments (`ok = f(...)`),
+   never expression operands: the verified translation runs expression calls
+   read-only (see formal/README.md). */
 static int tobj_bn_mul_pow10(tobj_bn *a, int k) {
+  int ok;
   for (int i = 0; i < k; i++) {
-    if (!tobj_bn_mul_small(a, 10u)) return 0;
+    ok = tobj_bn_mul_small(a, 10u);
+    if (!ok) return 0;
   }
   return 1;
 }
@@ -178,7 +190,7 @@ static void tobj_bn_divmod(tobj_bn *q, tobj_bn *r, const tobj_bn *a,
   tobj_bn_zero(q);
 
   if (tobj_bn_cmp(a, b) < 0) {
-    *r = *a;
+    tobj_bn_copy(r, a);
     return;
   }
   topA = a->n * 32 - 1;
@@ -196,7 +208,7 @@ static void tobj_bn_divmod(tobj_bn *q, tobj_bn *r, const tobj_bn *a,
     if (c != 0u) {
       if (rem.n >= TOBJ_BN_LIMBS) {
         tobj_bn_zero(q);
-        *r = *a;
+        tobj_bn_copy(r, a);
         return;
       }
       rem.d[rem.n] = c;
@@ -214,7 +226,7 @@ static void tobj_bn_divmod(tobj_bn *q, tobj_bn *r, const tobj_bn *a,
       if (qc != 0u) {
         if (q->n >= TOBJ_BN_LIMBS) {
           tobj_bn_zero(q);
-          *r = *a;
+          tobj_bn_copy(r, a);
           return;
         }
         q->d[q->n] = qc;
@@ -227,7 +239,7 @@ static void tobj_bn_divmod(tobj_bn *q, tobj_bn *r, const tobj_bn *a,
     }
   }
   tobj_bn_trim(q);
-  *r = rem;
+  tobj_bn_copy(r, &rem);
 }
 
 /* ---- double decomposition ------------------------------------------- */
@@ -241,12 +253,13 @@ typedef struct {
   int is_inf;
 } tobj_dparts;
 
-static void tobj_dparts_of(double v, tobj_dparts *p) {
-  uint64_t bits;
+/* Decompose a binary64 bit pattern.  `double` -> bits is a `bit_cast`, which the
+   translator does not model, so the bit-pattern core is split out and the
+   double-taking wrapper (outside the verified translation unit) does the cast. */
+static void tobj_dparts_of_bits(uint64_t bits, tobj_dparts *p) {
   uint32_t exp;
   uint64_t frac;
 
-  __builtin_memcpy(&bits, &v, sizeof bits);
   p->neg = (int)(bits >> 63);
   p->is_zero = 0;
   p->is_nan = 0;
@@ -282,9 +295,9 @@ static void tobj_value_frac(const tobj_dparts *p, tobj_bn *N, tobj_bn *D) {
   tobj_bn_set_u64(N, p->m);
   tobj_bn_set_u64(D, 1u);
   if (p->e > 0) {
-    (void)tobj_bn_shl(N, p->e);
+    tobj_bn_shl(N, p->e);
   } else if (p->e < 0) {
-    (void)tobj_bn_shl(D, -p->e);
+    tobj_bn_shl(D, -p->e);
   }
 }
 
@@ -292,18 +305,23 @@ static void tobj_value_frac(const tobj_dparts *p, tobj_bn *N, tobj_bn *D) {
    Returns -1 if value < 10^k, 0 if equal, 1 if greater. */
 static int tobj_cmp_pow10(const tobj_dparts *p, int k) {
   tobj_bn N, D, L, R;
+  int ok;
   tobj_value_frac(p, &N, &D);
   /* Compare N/D with 10^k:
        k >= 0:  N  vs  10^k * D
        k <  0:  N * 10^-k  vs  D                                      */
   if (k >= 0) {
-    R = D;
-    if (!tobj_bn_mul_pow10(&R, k)) return 1; /* overflow: 10^k*D huge */
-    L = N;
+    tobj_bn_copy(&R, &D);
+    ok = tobj_bn_mul_pow10(&R, k);
+    /* 10^k*D overflowed 2^2048 while N < 2^1024: value < 10^k. */
+    if (!ok) return -1;
+    tobj_bn_copy(&L, &N);
   } else {
-    L = N;
-    if (!tobj_bn_mul_pow10(&L, -k)) return -1; /* overflow: N*10^-k huge */
-    R = D;
+    tobj_bn_copy(&L, &N);
+    ok = tobj_bn_mul_pow10(&L, -k);
+    /* N*10^-k overflowed 2^2048 while D <= 2^1074: value > 10^k. */
+    if (!ok) return 1;
+    tobj_bn_copy(&R, &D);
   }
   return tobj_bn_cmp(&L, &R);
 }
@@ -312,6 +330,7 @@ static int tobj_cmp_pow10(const tobj_dparts *p, int k) {
 static int tobj_dec_exp(const tobj_dparts *p, int *out_k) {
   int bl = 0;
   int k;
+  int c;
   uint64_t m = p->m;
   long long e2;
 
@@ -325,8 +344,16 @@ static int tobj_dec_exp(const tobj_dparts *p, int *out_k) {
   if (e2 < 0 && (e2 * 30103LL) % 100000LL != 0) k = (int)((e2 * 30103LL - 99999LL) / 100000LL);
 
   /* Correct so that 10^k <= value < 10^(k+1). */
-  while (tobj_cmp_pow10(p, k) < 0) k--;
-  while (tobj_cmp_pow10(p, k + 1) >= 0) k++;
+  c = tobj_cmp_pow10(p, k);
+  while (c < 0) {
+    k--;
+    c = tobj_cmp_pow10(p, k);
+  }
+  c = tobj_cmp_pow10(p, k + 1);
+  while (c >= 0) {
+    k++;
+    c = tobj_cmp_pow10(p, k + 1);
+  }
   *out_k = k;
   return 1;
 }
@@ -337,19 +364,22 @@ static int tobj_round_digits(const tobj_dparts *p, int k10, tobj_bn *digits,
                              int *dexp) {
   int s = TOBJ_FMT_DIGITS - 1 - k10; /* scale: value * 10^s */
   tobj_bn N, D, Q, R;
+  int ok;
 
   tobj_value_frac(p, &N, &D);
   if (s >= 0) {
-    if (!tobj_bn_mul_pow10(&N, s)) return 0;
+    ok = tobj_bn_mul_pow10(&N, s);
   } else {
-    if (!tobj_bn_mul_pow10(&D, -s)) return 0;
+    ok = tobj_bn_mul_pow10(&D, -s);
   }
+  if (!ok) return 0;
   tobj_bn_divmod(&Q, &R, &N, &D);
   /* round half up: 2*R >= D */
   {
     tobj_bn R2;
-    R2 = R;
-    if (!tobj_bn_shl(&R2, 1)) return 0;
+    tobj_bn_copy(&R2, &R);
+    ok = tobj_bn_shl(&R2, 1);
+    if (!ok) return 0;
     if (tobj_bn_cmp(&R2, &D) >= 0) tobj_bn_add1(&Q);
   }
   /* Rounding may reach exactly 10^DIGITS (an 18th digit).  That value is
@@ -358,18 +388,19 @@ static int tobj_round_digits(const tobj_dparts *p, int k10, tobj_bn *digits,
   {
     tobj_bn lim, ten, Q2, R2;
     tobj_bn_set_u64(&lim, 1u);
-    if (!tobj_bn_mul_pow10(&lim, TOBJ_FMT_DIGITS)) return 0;
+    ok = tobj_bn_mul_pow10(&lim, TOBJ_FMT_DIGITS);
+    if (!ok) return 0;
     if (tobj_bn_cmp(&Q, &lim) >= 0) {
       tobj_bn_set_u64(&ten, 10u);
-      Q2 = Q;
+      tobj_bn_copy(&Q2, &Q);
       tobj_bn_divmod(&Q2, &R2, &Q, &ten);
-      Q = Q2;
-      *digits = Q;
+      tobj_bn_copy(&Q, &Q2);
+      tobj_bn_copy(digits, &Q);
       *dexp = k10 - TOBJ_FMT_DIGITS + 1 + 1;
       return 1;
     }
   }
-  *digits = Q;
+  tobj_bn_copy(digits, &Q);
   *dexp = k10 - TOBJ_FMT_DIGITS + 1;
   return 1;
 }
@@ -389,7 +420,7 @@ static void tobj_w2_byte(tobj_w2 *w, char c) {
 
 /* Print `digits * 10^dexp` (at most TOBJ_FMT_DIGITS digits, trailing zeros
    trimmed) in %g style. */
-static void tobj_w2_emit(tobj_w2 *w, int neg, tobj_bn digits, int dexp) {
+static void tobj_w2_emit(tobj_w2 *w, int neg, const tobj_bn *digits, int dexp) {
   unsigned char ds[TOBJ_FMT_DIGITS + 2]; /* most-significant digit first */
   int nd = 0;
   int ndig;
@@ -397,7 +428,8 @@ static void tobj_w2_emit(tobj_w2 *w, int neg, tobj_bn digits, int dexp) {
 
   /* Pop decimal digits least-significant first, then reverse into `ds`. */
   {
-    tobj_bn t = digits;
+    tobj_bn t;
+    tobj_bn_copy(&t, digits);
     while (!tobj_bn_is_zero(&t) && nd < TOBJ_FMT_DIGITS + 1) {
       uint64_t rem = 0u;
       for (int i = t.n - 1; i >= 0; i--) {
@@ -406,7 +438,8 @@ static void tobj_w2_emit(tobj_w2 *w, int neg, tobj_bn digits, int dexp) {
         rem = cur % 10u;
       }
       tobj_bn_trim(&t);
-      ds[nd++] = (unsigned char)rem; /* LSD first */
+      ds[nd] = (unsigned char)rem; /* LSD first */
+      nd += 1;
     }
   }
   if (nd == 0) {
@@ -466,31 +499,35 @@ static void tobj_w2_emit(tobj_w2 *w, int neg, tobj_bn digits, int dexp) {
       {
         char tmp[8];
         int n = 0;
-        if (x == 0) tmp[n++] = '0';
+        if (x == 0) { tmp[n] = '0'; n += 1; }
         while (x > 0 && n < 8) {
-          tmp[n++] = (char)('0' + x % 10);
-          x /= 10;
+          tmp[n] = (char)('0' + x % 10);
+          n += 1;
+          x = x / 10;
         }
-        while (n < 2) tmp[n++] = '0';
-        while (n > 0) tobj_w2_byte(w, tmp[--n]);
+        while (n < 2) { tmp[n] = '0'; n += 1; }
+        while (n > 0) { n -= 1; tobj_w2_byte(w, tmp[n]); }
       }
     }
   }
 }
 
-/* Format `v` into buf[0..cap), returning the length it would take (snprintf
-   convention).  `buf` may be NULL with cap 0 to measure. */
-static size_t tobj_fmt_real(char *buf, size_t cap, double v) {
+/* Format the binary64 bit pattern `bits` into buf[0..cap), returning the length
+   it would take (snprintf convention).  `buf` may be NULL with cap 0 to measure.
+   This is the translation-sized entry point: it takes the pattern directly, so
+   the `double` -> bits cast (and hence libc) stays out of this file. */
+static size_t tobj_fmt_real_bits(char *buf, size_t cap, uint64_t bits) {
   tobj_w2 w;
   tobj_dparts p;
   tobj_bn digits;
   int k10, dexp;
+  int ok;
 
   w.buf = buf;
   w.cap = cap;
   w.len = 0;
 
-  tobj_dparts_of(v, &p);
+  tobj_dparts_of_bits(bits, &p);
   if (p.is_nan || p.is_inf) {
     tobj_w2_byte(&w, '0'); /* loader rejects these upstream */
     return w.len;
@@ -499,12 +536,13 @@ static size_t tobj_fmt_real(char *buf, size_t cap, double v) {
     tobj_w2_byte(&w, '0');
     return w.len;
   }
-  if (!tobj_dec_exp(&p, &k10) ||
-      !tobj_round_digits(&p, k10, &digits, &dexp)) {
+  ok = tobj_dec_exp(&p, &k10);
+  if (ok) ok = tobj_round_digits(&p, k10, &digits, &dexp);
+  if (!ok) {
     tobj_w2_byte(&w, '0');
     return w.len;
   }
-  tobj_w2_emit(&w, p.neg, digits, dexp);
+  tobj_w2_emit(&w, p.neg, &digits, dexp);
   return w.len;
 }
 

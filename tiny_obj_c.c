@@ -40,6 +40,7 @@
 /* [2] libc-independent mem helpers                                        */
 /* ======================================================================= */
 
+#define TOBJ_MEMCPY_DEFINED 1
 static void *tobj_memcpy(void *dst, const void *src, size_t n) {
   unsigned char *d = (unsigned char *)dst;
   const unsigned char *s = (const unsigned char *)src;
@@ -336,6 +337,24 @@ static bool tobj_vec_reserve(tobj_vec *v, size_t want, const tobj_allocator *a) 
   return true;
 }
 
+/* Allocation-free push core: assumes `count < cap`.  Returns the slot and
+ * advances the count; the caller zeroes the slot. */
+static void *tobj_vec_push_core(tobj_vec *v) {
+  void *slot = (unsigned char *)v->data + v->count * v->elem;
+  v->count = v->count + 1;
+  return slot;
+}
+
+/* Allocation-free grow core: copy the live elements into a caller-provided
+ * buffer and switch the vector to it. */
+static bool tobj_vec_reserve_core(tobj_vec *v, void *newdata, size_t newcap) {
+  size_t bytes = v->count * v->elem;
+  tobj_memcpy(newdata, v->data, bytes);
+  v->data = newdata;
+  v->cap = newcap;
+  return true;
+}
+
 /* Append one zeroed element; returns a pointer to it, or NULL on OOM. */
 static void *tobj_vec_push(tobj_vec *v, const tobj_allocator *a) {
   if (!tobj_vec_reserve(v, v->count + 1, a)) return NULL;
@@ -349,11 +368,14 @@ static void *tobj_vec_push(tobj_vec *v, const tobj_allocator *a) {
 static bool tobj_vec_append(tobj_vec *v, const void *src, size_t n,
                             const tobj_allocator *a) {
   size_t need;
-  if (!tobj_size_add(v->count, n, &need)) return false;
-  if (!tobj_vec_reserve(v, need, a)) return false;
+  bool add_ok = tobj_size_add(v->count, n, &need);
+  if (!add_ok) return false;
+  bool reserve_ok = tobj_vec_reserve(v, need, a);
+  if (!reserve_ok) return false;
   if (src) {
     size_t bytes;
-    if (!tobj_size_mul(n, v->elem, &bytes)) return false;
+    bool mul_ok = tobj_size_mul(n, v->elem, &bytes);
+    if (!mul_ok) return false;
     tobj_memcpy((unsigned char *)v->data + v->count * v->elem, src, bytes);
   }
   v->count += n;
@@ -613,6 +635,32 @@ static size_t tobj_next_eol(const uint8_t *b, size_t i, size_t len) {
   return i;
 }
 
+/* CRLF coalescing: if `e` starts a "\r\n" pair, return `e+1`, else `e`. */
+static size_t tobj_crlf_next(const uint8_t *buf, size_t e, size_t len) {
+  if (e >= len) return e;
+  if (buf[e] != '\r') return e;
+  if (e + 1 >= len) return e;
+  if (buf[e + 1] != '\n') return e;
+  return e + 1;
+}
+
+/* Allocation-free line-index core.  `out` must have room for `len` entries;
+ * always returns the total line count. */
+static size_t tobj_build_line_index_core(const uint8_t *buf, size_t len,
+                                         tobj_line *out) {
+  size_t n = 0;
+  size_t i = tobj_skip_bom(buf, len);
+  while (i < len) {
+    size_t e = tobj_next_eol(buf, i, len);
+    out[n].pos = i;
+    out[n].len = e - i;
+    n = n + 1;
+    if (e >= len) break;
+    i = tobj_crlf_next(buf, e, len) + 1;
+  }
+  return n;
+}
+
 static bool tobj_build_line_index(const uint8_t *buf, size_t len, tobj_vec *out,
                                   const tobj_allocator *a) {
   size_t i = tobj_skip_bom(buf, len);
@@ -627,6 +675,13 @@ static bool tobj_build_line_index(const uint8_t *buf, size_t len, tobj_vec *out,
     i = e + 1;
   }
   return true;
+}
+
+/* Preallocated line index: `v->data` must hold `len` `tobj_line` slots. */
+static void tobj_build_line_index_prealloc(const uint8_t *buf, size_t len,
+                                           tobj_vec *v) {
+  size_t n = tobj_build_line_index_core(buf, len, (tobj_line *)v->data);
+  v->count = n;
 }
 
 /* ======================================================================= */
@@ -654,6 +709,8 @@ static bool tobj_next_token(tobj_cursor *c, const char **tok, size_t *tok_len) {
   *tok_len = (size_t)(c->p - start);
   return true;
 }
+
+#include "tobj_core.inc"
 
 /* ======================================================================= */
 /* [10] diagnostics, config, result strings (precision-independent)        */
@@ -1004,6 +1061,9 @@ static void tobj_run_parallel(tobj_thunk *thunks, int n) {
 
 #include "tobj_tess.h"
 
+/* Expose the verified allocation-free loader entry point. */
+#define TOBJ_CORE_LOAD_FLAT_LINKAGE TOBJ_API
+
 #define TOBJ_REAL float
 #define TOBJ_SUF _f
 #include "tiny_obj_c_impl.inc"
@@ -1016,14 +1076,133 @@ static void tobj_run_parallel(tobj_thunk *thunks, int n) {
 #undef TOBJ_REAL
 #undef TOBJ_SUF
 
+/* Allocation-free topology core for `v` lines: the payload is abstracted, so
+ * only the vertex count and the cap check matter.  Requires room for 3 reals
+ * in `av` (caller-managed capacity). */
+static bool tobj_handle_v_top_f(tobj_builder_f *b) {
+  if (b->av.count / 3u >= b->caps.vertices) {
+    b_fail_f(b, TOBJ_ERR_LIMIT_EXCEEDED);
+    return false;
+  }
+  b->av.count += 3u;
+  return true;
+}
+
+static bool tobj_handle_v_top_d(tobj_builder_d *b) {
+  if (b->av.count / 3u >= b->caps.vertices) {
+    b_fail_d(b, TOBJ_ERR_LIMIT_EXCEEDED);
+    return false;
+  }
+  b->av.count += 3u;
+  return true;
+}
+
+/* Allocation-free topology cores for `vn`/`vt`: payload abstracted. */
+static bool tobj_handle_vn_top_f(tobj_builder_f *b) {
+  b->avn.count += 3u;
+  return true;
+}
+
+static bool tobj_handle_vn_top_d(tobj_builder_d *b) {
+  b->avn.count += 3u;
+  return true;
+}
+
+static bool tobj_handle_vt_top_f(tobj_builder_f *b) {
+  b->avt.count += 2u;
+  return true;
+}
+
+static bool tobj_handle_vt_top_d(tobj_builder_d *b) {
+  b->avt.count += 2u;
+  return true;
+}
+
+/* Allocation-free face-arity core: tokenize, parse corners into the
+ * preallocated `corners` array, and record the arity.  Caller guarantees
+ * `corners.cap >= caps.arity`. */
+static bool tobj_handle_f_arity_top_f(tobj_builder_f *b, tobj_cursor *c) {
+  b->corners.count = 0;
+  size_t arity = 0;
+  for (;;) {
+    const char *tok;
+    size_t tlen;
+    bool more = tobj_next_token(c, &tok, &tlen);
+    if (!more) break;
+    if (arity >= b->caps.arity) {
+      b_fail_f(b, TOBJ_ERR_LIMIT_EXCEEDED);
+      return false;
+    }
+    tobj_index idx;
+    parse_corner_n_f(tok, tlen, cnt_v_f(b), cnt_vt_f(b), cnt_vn_f(b), &idx);
+    tobj_index *slots = (tobj_index *)b->corners.data;
+    slots[arity].vertex_index = idx.vertex_index;
+    slots[arity].normal_index = idx.normal_index;
+    slots[arity].texcoord_index = idx.texcoord_index;
+    arity++;
+  }
+  b->corners.count = arity;
+  return true;
+}
+
+static bool tobj_handle_f_arity_top_d(tobj_builder_d *b, tobj_cursor *c) {
+  b->corners.count = 0;
+  size_t arity = 0;
+  for (;;) {
+    const char *tok;
+    size_t tlen;
+    bool more = tobj_next_token(c, &tok, &tlen);
+    if (!more) break;
+    if (arity >= b->caps.arity) {
+      b_fail_d(b, TOBJ_ERR_LIMIT_EXCEEDED);
+      return false;
+    }
+    tobj_index idx;
+    parse_corner_n_d(tok, tlen, cnt_v_d(b), cnt_vt_d(b), cnt_vn_d(b), &idx);
+    tobj_index *slots = (tobj_index *)b->corners.data;
+    slots[arity].vertex_index = idx.vertex_index;
+    slots[arity].normal_index = idx.normal_index;
+    slots[arity].texcoord_index = idx.texcoord_index;
+    arity++;
+  }
+  b->corners.count = arity;
+  return true;
+}
+
 /* ======================================================================= */
 /* [12] fuzz entry                                                         */
 /* ======================================================================= */
 
+typedef struct tobj_fuzz_mem_io {
+  const uint8_t *data;
+  size_t len;
+  size_t pos;
+} tobj_fuzz_mem_io;
+
+static tobj_result tobj_fuzz_mem_read(void *ud, uint8_t *dst, size_t dst_size,
+                                     size_t *bytes_read) {
+  tobj_fuzz_mem_io *m = (tobj_fuzz_mem_io *)ud;
+  if (!m->data && m->len) return TOBJ_ERR_INVALID_ARG;
+  size_t left = m->len - m->pos;
+  size_t n = left < dst_size ? left : dst_size;
+  if (n) tobj_memcpy(dst, m->data + m->pos, n);
+  m->pos += n;
+  *bytes_read = n;
+  return TOBJ_OK;
+}
+
 int tobj_fuzz_one(const uint8_t *data, size_t size) {
   tobj_scene_f s;
   tobj_load_config cfg = tobj_default_config();
-  if (tobj_load_obj_from_memory_f(&s, data, size, &cfg, NULL) == TOBJ_OK) {
+  tobj_fuzz_mem_io mem;
+  mem.data = data;
+  mem.len = size;
+  mem.pos = 0;
+  tobj_io_callbacks io;
+  io.read = tobj_fuzz_mem_read;
+  io.close = NULL;
+  io.user_data = &mem;
+  if (tobj_load_obj_from_io_f(&s, &io, &cfg, NULL) == TOBJ_OK) {
     tobj_scene_free_f(&s);
   }
   return 0;

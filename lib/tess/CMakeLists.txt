@@ -43,8 +43,12 @@ if(TESS_BUILD_OBJ)
   target_link_libraries(tess_obj PRIVATE tess)
   set_target_properties(tess_obj PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    # tools/obj_loader.c #includes the repository's tiny_obj_c.c amalgamation,
+    # which defines the full loader (and its verified core). A tool TU calls only
+    # part of it, and some helpers exist only as translation input for the Lean
+    # refinement (c2lean.py), so -Wunused-function is not meaningful here.
     set_source_files_properties(tools/obj.c tools/obj_support.c tools/obj_audit.c tools/obj_number.c tools/obj_loader.c
-      PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Werror")
+      PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Werror;-Wno-unused-function")
   endif()
 endif()
 

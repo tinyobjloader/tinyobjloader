@@ -56,6 +56,11 @@ tester_c_features: tester_c.c $(C_SRCS) $(C_DEPS)
 		-DTOBJ_ENABLE_SIMD -DTOBJ_ENABLE_MULTITHREADING -pthread \
 		-I.. -o tester_c_features tester_c.c $(C_SRCS) -lm
 
+# Opt-in correctly rounded float parsing (proved bignum parser).
+tester_c_cr: tester_c.c $(C_SRCS) $(C_DEPS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DTOBJ_ENABLE_FILE_IO -DTOBJ_ENABLE_MMAP \
+		-DTOBJ_CORRECTLY_ROUNDED -I.. -o tester_c_cr tester_c.c $(C_SRCS) -lm
+
 # Tessellator unit/property tests.
 tess_tester: tess_tester.c ../tobj_tess.c ../tobj_tess.h ../tobj_tess_pub.inc \
              ../tobj_tess_impl.inc acutest.h
@@ -87,13 +92,16 @@ check_nofastfloat: tester_nofastfloat
 	./tester_nofastfloat
 
 # Pure C11 test suite.
-check_c: check_c_default check_c_features check_tess check_c_freestanding
+check_c: check_c_default check_c_features check_c_cr check_tess check_c_freestanding
 
 check_c_default: tester_c
 	./tester_c
 
 check_c_features: tester_c_features
 	./tester_c_features
+
+check_c_cr: tester_c_cr
+	./tester_c_cr
 
 check_tess: tess_tester
 	./tess_tester

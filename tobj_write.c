@@ -1,15 +1,42 @@
-/* tobj_write.c -- see tobj_write.h.  Hosted C11.
+/* tobj_write.c -- see tobj_write.h.  C11, no libc string/memory calls.
  *
  * Floats are formatted by the allocation-free, libc-free formatter in
  * tobj_write_real.inc (shortest exact round-trip, 17 significant digits),
  * NOT by snprintf, so the numeric output is part of the verified core.
+ * Byte copies use the local loops below instead of <string.h>.
  */
 #include "tobj_write.h"
 
-#include <string.h>
+static void w_copy(void *dst, const void *src, size_t n) {
+  unsigned char *d = (unsigned char *)dst;
+  const unsigned char *s = (const unsigned char *)src;
+  for (size_t i = 0; i < n; i++) d[i] = s[i];
+}
+
+static size_t w_strlen(const char *s) {
+  size_t n = 0;
+  while (s[n]) n++;
+  return n;
+}
 
 #include "tobj_write_core.inc"
 #include "tobj_write_real.inc"
+
+/* The `double` -> bit-pattern entry points live here rather than in
+   `tobj_write_real.inc`: the core takes a binary64 pattern (so it needs no
+   cast and no libc) and these two wrappers do the byte-copy bit_cast.  Keeping
+   them out of the `.inc` keeps that core translation-sized. */
+static void tobj_dparts_of(double v, tobj_dparts *p) {
+  uint64_t bits;
+  w_copy(&bits, &v, sizeof bits);
+  tobj_dparts_of_bits(bits, p);
+}
+
+static size_t tobj_fmt_real(char *buf, size_t cap, double v) {
+  uint64_t bits;
+  w_copy(&bits, &v, sizeof bits);
+  return tobj_fmt_real_bits(buf, cap, bits);
+}
 
 typedef struct {
   char *buf;
@@ -20,12 +47,12 @@ typedef struct {
 static void w_bytes(wsink *w, const char *s, size_t n) {
   if (w->buf && w->len < w->cap) {
     size_t room = w->cap - w->len;
-    memcpy(w->buf + w->len, s, n < room ? n : room);
+    w_copy(w->buf + w->len, s, n < room ? n : room);
   }
   w->len += n;
 }
 
-static void w_str(wsink *w, const char *s) { w_bytes(w, s, strlen(s)); }
+static void w_str(wsink *w, const char *s) { w_bytes(w, s, w_strlen(s)); }
 
 static void w_int(wsink *w, long long v) {
   unsigned char tmp[24];

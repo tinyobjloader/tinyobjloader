@@ -12,6 +12,18 @@
  */
 #include "tobj_tess.h"
 
+/* Byte copy (tiny_obj_c.c provides the same helper when both are compiled
+ * as one translation unit). */
+#ifndef TOBJ_MEMCPY_DEFINED
+#define TOBJ_MEMCPY_DEFINED 1
+static void *tobj_memcpy(void *dst, const void *src, size_t n) {
+  unsigned char *d = (unsigned char *)dst;
+  const unsigned char *s = (const unsigned char *)src;
+  for (size_t i = 0; i < n; i++) d[i] = s[i];
+  return dst;
+}
+#endif
+
 /* Relative epsilon for the 2D "is zero area" test (scaled by polygon size). */
 #define TOBJ_TESS_REL 1e-9
 /* Newell-normal degeneracy threshold (relative to coord magnitude^4). */
