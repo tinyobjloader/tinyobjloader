@@ -31,10 +31,23 @@ ear-clipping loop that GAP 4 formalizes — `earMemLoopFunc`, `epsScaleFunc`
 differential check against `tobj_tess.c`, so a transcription error in it would
 not be caught by the C/Lean diff harness.
 
-Suggested fix: extend `c2flat.py` to translate `tobj_tess_run2d` (and the eps /
-scale helpers it depends on) and diff the emitted program against the Lean
-`run2d*` definitions, or add a second harness that compares the hand-written
-FlatC instruction stream against a translation of the C function.
+Progress: `formal/tools/epsdiff.sh` now runs the actual FlatC `epsScaleFunc`
+through the executable interpreter (`formal/EpsScaleDump.lean`,
+`Obj/CExec.lean`) and diffs it against the C expression
+(`tests/eps_scale_dump.c`) over a sweep of `eps_bits x relax` inputs (0, 1, 2,
+3), including 0 / subnormals / -0 / negatives / NaN / +-inf / near-DBL_MAX.
+52 vectors match. This covers the `eps_scaled` sub-computation; the relax-0
+`eps * 1.0` vs `eps` difference is not observable (NaN * 1.0 keeps the same
+bits). Wired into `check.sh`.
+
+Still open: the clip / guard / relax-escalation *control flow* of
+`earMemLoopFunc` (and `tobj_tess_run2d`) is not yet differentially checked.
+
+Suggested next step: extend `c2flat.py` to translate `tobj_tess_run2d` (and
+the eps / scale helpers it depends on) and diff the emitted program against the
+Lean `run2d*` definitions — or drive `earMemLoopFunc` through the same
+interpreter harness with a C-transcribed script and diff the emitted
+triangle/status stream.
 
 ### GAP 3 — n3/n4 wired branches drop their postconditions
 Status: **CLOSED** (commit `0d0f824`). `n3_full_call`, `n4_full_call` and the

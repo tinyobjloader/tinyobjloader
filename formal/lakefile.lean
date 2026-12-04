@@ -29,3 +29,8 @@ lean_exe «tesscheck» where
 /-- Bounded exact predicate probe for independent C/Lean/Python validation. -/
 lean_exe «tesspredicates» where
   root := `TessPredicateProbe
+
+/-- Differential probe: the hand-written ear-loop `epsScaleFunc` vs the C
+    expression (GAP 7). Reads "<eps_bits> <relax>" lines from stdin. -/
+lean_exe «epsdiff» where
+  root := `EpsScaleDump
