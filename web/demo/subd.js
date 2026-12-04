@@ -79,8 +79,11 @@ export function subdivideShape(shape, levels, maxTriangles = 2_000_000) {
 function weld(shape) {
   const lookup = new Map();
   const ids = [];
-  const attrs = [];
-  const skins = [];
+  const attrSums = [];
+  const attrCounts = [];
+  const firstUv = [];
+  const skinSums = [];
+  const skinCounts = [];
   const triangles = [];
   for (let tri = 0; tri < shape.triangleCount; tri++) {
     const local = [];
@@ -92,15 +95,54 @@ function weld(shape) {
         index = ids.length;
         lookup.set(id, index);
         ids.push(id);
-        attrs.push(shape.vertices.slice(corner * STRIDE, (corner + 1) * STRIDE));
-        skins.push(
-          shape.cornerSkin ? shape.cornerSkin.slice(corner * 8, corner * 8 + 8) : null,
-        );
+        attrSums.push(new Float64Array(6));
+        attrCounts.push(0);
+        firstUv.push(null);
+        skinSums.push(shape.cornerSkin ? new Float64Array(8) : null);
+        skinCounts.push(0);
+      }
+      const attr = shape.vertices.subarray(corner * STRIDE, (corner + 1) * STRIDE);
+      for (let i = 0; i < 6; i++) attrSums[index][i] += attr[i];
+      if (!firstUv[index]) firstUv[index] = [attr[6], attr[7]];
+      attrCounts[index]++;
+      if (shape.cornerSkin) {
+        const skin = shape.cornerSkin.subarray(corner * 8, corner * 8 + 8);
+        for (let i = 0; i < 8; i++) skinSums[index][i] += skin[i];
+        skinCounts[index]++;
       }
       local.push(index);
     }
     triangles.push(local);
   }
+  const attrs = attrSums.map((sum, index) => {
+    const out = new Float32Array(STRIDE);
+    const count = attrCounts[index] || 1;
+    for (let i = 0; i < 6; i++) out[i] = sum[i] / count;
+    if (firstUv[index]) {
+      out[6] = firstUv[index][0];
+      out[7] = firstUv[index][1];
+    }
+    // normalize normal
+    const len = Math.hypot(out[3], out[4], out[5]);
+    if (len > 1e-8) {
+      out[3] /= len;
+      out[4] /= len;
+      out[5] /= len;
+    }
+    return out;
+  });
+  const skins = skinSums.map((sum, index) => {
+    if (!sum) return null;
+    const count = skinCounts[index] || 1;
+    const out = new Float32Array(8);
+    for (let i = 0; i < 8; i++) out[i] = sum[i] / count;
+    // renormalize weights
+    const total = out[4] + out[5] + out[6] + out[7];
+    if (total > 0) {
+      for (let i = 4; i < 8; i++) out[i] /= total;
+    }
+    return out;
+  });
   return { ids, attrs, skins, triangles };
 }
 
