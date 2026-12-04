@@ -20,6 +20,22 @@ and integration gaps relative to the C implementation.
 
 ## Open gaps
 
+### GAP 7 — no differential (objdiff) coverage of the executed ear/tess loop
+Severity: fidelity gap (the last substantive one).
+
+`formal/tools/objdiff.sh` diffs only the OBJ *parse* model
+(`formal/ObjDiff.lean` vs `tests/obj_dump.c`). `formal/tools/c2flat.py` emits
+FlatC for only `tobj_tess_result_init_f/_d` (its `FUNCS` list). The executed
+ear-clipping loop that GAP 4 formalizes — `earMemLoopFunc`, `epsScaleFunc`
+(`formal/Obj/C0/EarMemStep.lean`) — is hand-written FlatC with **no**
+differential check against `tobj_tess.c`, so a transcription error in it would
+not be caught by the C/Lean diff harness.
+
+Suggested fix: extend `c2flat.py` to translate `tobj_tess_run2d` (and the eps /
+scale helpers it depends on) and diff the emitted program against the Lean
+`run2d*` definitions, or add a second harness that compares the hand-written
+FlatC instruction stream against a translation of the C function.
+
 ### GAP 3 — n3/n4 wired branches drop their postconditions
 Status: **CLOSED** (commit `0d0f824`). `n3_full_call`, `n4_full_call` and the
 two wired branch theorems now expose concrete output-block witnesses for
@@ -40,7 +56,7 @@ n==4; none of that reaches the wired boundary. Suggested fix: carry the exact
 theorems.
 
 ### GAP 4 — the executed ear loop omits C's clip decision and guard logic
-Status: **CLOSED** in this branch. The executed loop now derives its clip /
+Status: **CLOSED**. The executed loop now derives its clip /
 rotate decisions from the state (`autoScript`), threads the reflex update
 through the advancing fold, and is proved terminating for every `5 <= n <=
 2^31` (`run2d_wired_total`, no script or termination hypothesis). The wired
@@ -136,6 +152,16 @@ Suggested fix: extend `earMemLoopFunc` with the decision/guard instructions and
 prove each new block, then re-run the fold with the wider body.
 
 ### GAP 5 — polyTopFunc n3/n4 branches are stubs
+Status: **CLOSED**. `PolyTopWAll.lean` defines `poly_top_total`, a single entry
+theorem over `PolyCtxAllW` / `polyTopWProgAll` covering `n < 3`, `n = 3`,
+`n = 4`, and `5 <= n <= 2^31`. The n = 3 branch yields exactly
+`n3OutO`/`n3OutK`/`n3OutR` and the n = 4 branch exactly
+`n4OutO`/`n4OutK`/`n4OutR` (no more `sF.mem = s.mem` stub), wired through the
+shifted `fid_n3W`/`fid_n4W` callables appended to the wired `run2d` program.
+Non-vacuity: `cw_poly_top_total_entry` (`PolyCtxAllWWitness.lean`). The earlier
+`polyTopUFunc` / `unifiedProg` line of work (`PolyUnified.lean`) is retained as
+the shape that motivated the append-and-shift construction.
+
 Severity: moderate; same class as the n>=5 stub that was already fixed.
 
 - `formal/Obj/C0/PolyTop.lean` blocks 3 and 5 are `[.ret none]`, so
@@ -167,11 +193,17 @@ chain is now re-proved in `unifiedProg`: `n3_compute_prefix_refinesU`,
 blocks and status write), `n4_full_callU`, plus the unified dispatch lemmas.
 `polyTopUFunc` blocks 3/5 invoke `fid_n4Callable` / `fid_n3CallableU`;
 `poly_top_3U`, `poly_top_4U` and `poly_top_unified_small` prove those branches
-with output/status witnesses. The remaining step is replacing `poly_top_refines`'
-stub branches with these theorems by extending `PolyMemCtx` with the required
-register hypotheses and switching that theorem to `unifiedProg`/`polyTopUFunc`.
+with output/status witnesses. (The stub branches were superseded by
+`PolyTopWAll.lean`'s `poly_top_total`; see the GAP 5 status above.)
 
 ### GAP 6 — projection components are not composed
+Status: **CLOSED**. `ProjUnified.lean` defines `projUnifiedProg` (= `bboxProg3`)
+and proves `project_refines`: a single theorem composing the span call
+(`span_call_summaryU`), the drop call (`drop_call_summaryU`) and the fallback
+loop (`fb_loop_refinesU`) over one program, concluding the projected
+`fbFold` write. `proj_program_contains_all` records that the three stages live
+in one program. Imported by `formal/Obj.lean`.
+
 Severity: integration gap.
 
 - `span_call_summary`, `drop_call_summary` (`BBoxFallback2.lean`) and
