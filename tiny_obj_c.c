@@ -228,10 +228,18 @@ typedef struct tobj_arena_block {
   /* payload follows immediately after the header */
 } tobj_arena_block;
 
+/* A block allocated outside the arena whose ownership the arena took over. */
+typedef struct tobj_arena_ext {
+  void *ptr;
+  size_t bytes;
+  struct tobj_arena_ext *next;
+} tobj_arena_ext;
+
 typedef struct tobj_arena {
   tobj_allocator alloc;
   tobj_arena_block *head;
   size_t default_block;
+  tobj_arena_ext *ext;
 } tobj_arena;
 
 #define TOBJ_ARENA_HDR \
@@ -242,6 +250,7 @@ static void tobj_arena_init(tobj_arena *ar, const tobj_allocator *a,
   ar->alloc = *a;
   ar->head = NULL;
   ar->default_block = default_block ? default_block : (size_t)(64 * 1024);
+  ar->ext = NULL;
 }
 
 static unsigned char *tobj_arena_block_data(tobj_arena_block *b) {
@@ -296,6 +305,9 @@ static void *tobj_arena_dup(tobj_arena *ar, const void *src, size_t size,
 }
 
 static void tobj_arena_destroy(tobj_arena *ar) {
+  for (tobj_arena_ext *e = ar->ext; e; e = e->next)
+    tobj_free(&ar->alloc, e->ptr, e->bytes);
+  ar->ext = NULL;
   tobj_arena_block *b = ar->head;
   while (b) {
     tobj_arena_block *next = b->next;
@@ -403,11 +415,36 @@ static void *tobj_vec_at(tobj_vec *v, size_t i) {
 
 /* Copy a vector's used contents into freshly arena-allocated storage.
  * Returns NULL when count==0 (callers treat that as an empty buffer). */
+/* Move the vector's contents into the arena. Large vectors hand their block
+ * over (shrunk to fit when the allocator can realloc) instead of being
+ * copied, so finishing a load does not need the output twice. The vector is
+ * left empty either way. */
+#define TOBJ_VEC_ADOPT_BYTES ((size_t)64 * 1024)
 static void *tobj_vec_finalize(tobj_vec *v, tobj_arena *ar, size_t align) {
   if (v->count == 0) return NULL;
-  size_t bytes;
+  size_t bytes, cap_bytes;
   if (!tobj_size_mul(v->count, v->elem, &bytes)) return NULL;
-  return tobj_arena_dup(ar, v->data, bytes, align);
+  if (!tobj_size_mul(v->cap, v->elem, &cap_bytes)) return NULL;
+  if (bytes < TOBJ_VEC_ADOPT_BYTES || align > 16)
+    return tobj_arena_dup(ar, v->data, bytes, align);
+  tobj_arena_ext *e =
+      (tobj_arena_ext *)tobj_arena_alloc(ar, sizeof(tobj_arena_ext), 16);
+  if (!e) return NULL;
+  void *p = v->data;
+  if (ar->alloc.realloc && cap_bytes > bytes) {
+    void *q = tobj_realloc(&ar->alloc, p, cap_bytes, bytes, 16);
+    if (q) {
+      p = q;
+      cap_bytes = bytes;
+    }
+  }
+  e->ptr = p;
+  e->bytes = cap_bytes;
+  e->next = ar->ext;
+  ar->ext = e;
+  v->data = NULL;
+  v->count = v->cap = 0;
+  return p;
 }
 
 /* ======================================================================= */
