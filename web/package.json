@@ -1,6 +1,6 @@
 {
   "name": "tinyobj",
-  "version": "2.0.0-rc.13",
+  "version": "2.0.1",
   "description": "Wavefront OBJ/MTL loader: the pure C11 tinyobjloader compiled to WebAssembly, with a hand-written C ABI (no embind, no C++).",
   "type": "module",
   "license": "MIT",
