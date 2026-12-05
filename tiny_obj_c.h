@@ -371,6 +371,28 @@ TOBJ_API tobj_result tobj_core_parse(const uint8_t *buf, size_t len,
                                      tobj_core_rec *out, size_t cap,
                                      size_t *nrec, size_t *err_line);
 
+/* Parser state carried between consecutive newline-aligned windows of one
+ * file. Zero-initialize it for the first window. */
+typedef struct tobj_core_state {
+  size_t nv, nvt, nvn; /* v / vt / vn seen so far (relative indices) */
+  size_t nev;          /* material events so far */
+  size_t line;         /* lines consumed so far */
+  size_t cur_ev1;      /* active usemtl event + 1, 0 = none */
+  uint32_t cur_sg;     /* smoothing group */
+} tobj_core_state;
+
+/* tobj_core_parse resumed from `in` (NULL = start of file). `buf` must start
+ * at a line start and end just after a line terminator or at end of file.
+ * Indices, event ids and *err_line are global; name offsets are relative to
+ * `buf`. If `next` is non-NULL it receives the state after the window (also
+ * on error). The byte-order mark is only skipped when in->line == 0. */
+TOBJ_API tobj_result tobj_core_parse_ex(const uint8_t *buf, size_t len,
+                                        const tobj_core_limits *lim,
+                                        tobj_core_rec *out, size_t cap,
+                                        size_t *nrec, size_t *err_line,
+                                        const tobj_core_state *in,
+                                        tobj_core_state *next);
+
 /* Allocation-free flat loader: parse into caller-provided `rec`/`corners`/
  * `arity`/`posok`/`pts` buffers and return the parsed record stream.  This is
  * the allocation-free counterpart to the arena-backed scene loaders: all

@@ -1,6 +1,6 @@
 .PHONY: clean check check_default check_features check_nofastfloat all \
         obj-fuzz llvm-fuzz \
-        check_c check_c_default check_c_features check_tess check_c_freestanding
+        check_c check_c_default check_c_window check_c_features check_tess check_c_freestanding
 
 CXX ?= clang++
 CXXFLAGS ?= -g -O1
@@ -50,6 +50,11 @@ tester_c: tester_c.c $(C_SRCS) $(C_DEPS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DTOBJ_ENABLE_FILE_IO -DTOBJ_ENABLE_MMAP \
 		-I.. -o tester_c tester_c.c $(C_SRCS) -lm
 
+# Every line parsed as its own verified-core window (resume path).
+tester_c_window: tester_c.c $(C_SRCS) $(C_DEPS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DTOBJ_ENABLE_FILE_IO -DTOBJ_ENABLE_MMAP \
+		-DTOBJ_CORE_WINDOW_BYTES=1 -I.. -o tester_c_window tester_c.c $(C_SRCS) -lm
+
 # Feature C build: exercise SIMD + multithreading paths.
 tester_c_features: tester_c.c $(C_SRCS) $(C_DEPS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DTOBJ_ENABLE_FILE_IO -DTOBJ_ENABLE_MMAP \
@@ -92,10 +97,13 @@ check_nofastfloat: tester_nofastfloat
 	./tester_nofastfloat
 
 # Pure C11 test suite.
-check_c: check_c_default check_c_features check_c_cr check_tess check_c_freestanding
+check_c: check_c_default check_c_window check_c_features check_c_cr check_tess check_c_freestanding
 
 check_c_default: tester_c
 	./tester_c
+
+check_c_window: tester_c_window
+	./tester_c_window
 
 check_c_features: tester_c_features
 	./tester_c_features
@@ -150,7 +158,7 @@ check_skel: ../tobj_skel.c ../tobj_skel.h skel_test.c skel_test_cxx.cc skel_roun
 	@echo "check_skel: ok"
 
 clean:
-	rm -rf tester tester_features tester_nofastfloat \
+	rm -rf tester tester_features tester_nofastfloat tester_c_window \
 	       tester_c tester_c_features tess_tester tester_c_freestanding
 	$(MAKE) -C obj-fuzz clean
 	$(MAKE) -C llvm-fuzz clean

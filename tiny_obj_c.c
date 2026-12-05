@@ -610,6 +610,23 @@ static size_t tobj_skip_bom(const uint8_t *buf, size_t len) {
 
 /* Index of the next '\n' or '\r' at or after i, or len if none. SIMD when
  * available; the scalar tail and fallback are always correct. */
+#ifndef TOBJ_CORE_WINDOW_BYTES
+#define TOBJ_CORE_WINDOW_BYTES ((size_t)8 << 20)
+#endif
+
+/* End of the window starting at `pos`: just past the last '\n' within
+ * TOBJ_CORE_WINDOW_BYTES, else past the first '\n' after it, else len. */
+static size_t tobj_core_window_end(const uint8_t *b, size_t pos, size_t len) {
+  size_t want = TOBJ_CORE_WINDOW_BYTES ? TOBJ_CORE_WINDOW_BYTES : 1;
+  if (len - pos <= want) return len;
+  size_t lim = pos + want;
+  for (size_t i = lim; i > pos; i--)
+    if (b[i - 1] == '\n') return i;
+  for (size_t i = lim; i < len; i++)
+    if (b[i] == '\n') return i + 1;
+  return len;
+}
+
 static size_t tobj_next_eol(const uint8_t *b, size_t i, size_t len) {
 #if defined(TOBJ_SIMD_X86) && defined(__AVX2__)
   const __m256i nl = _mm256_set1_epi8('\n');
