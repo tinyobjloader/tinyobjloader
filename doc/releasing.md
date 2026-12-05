@@ -8,7 +8,7 @@ its own version source and tag namespace; do not mix them.
 | Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`), `pyproject.toml` (`[project].version`) | `web/package.json` |
 | Tag pattern | `v*`, e.g. `v2.0.0rc16` | `npm-v*`, e.g. `npm-v2.0.0-rc.14` |
 | Workflows | `unit.yml`, `python.yml` | `npm-publish.yml` |
-| Approval gate | none: a matching tag publishes immediately | maintainer 2FA approval of the staged package |
+| Approval gate | a required reviewer approves the `release` environment | maintainer 2FA approval of the staged package |
 
 Read the versions from the files rather than from any document:
 
@@ -54,8 +54,10 @@ Use the PEP 440 spelling (`2.0.0rc16`, not `2.0.0-rc.16`).
 
 5. `python.yml` rebuilds and tests every wheel. `upload_all` then checks the tag
    against `pyproject.toml` and publishes wheels and sdist with PyPI Trusted
-   Publishing (OIDC; no API token is stored anywhere). Nothing asks for
-   approval: once the tag is pushed and CI is green, the release is public.
+   Publishing (OIDC; no API token is stored anywhere). The job waits on the
+   `release` environment until a required reviewer approves it: open the run,
+   **Review deployments**, tick `release`, **Approve and deploy** (or
+   **Reject**, which publishes nothing). Pending approvals expire after 30 days.
 
 6. Verify in a fresh venv: `pip install tinyobjloader==<version>` (add `--pre`
    for a prerelease), then `python -c "import tinyobjloader as t; print(t.__version__)"`.
@@ -77,9 +79,9 @@ is expected; to avoid it, keep the PyPI version in step with C++ releases.
 * PyPI project **tinyobjloader → Publishing → Trusted publishers** must list
   repository `tinyobjloader/tinyobjloader`, workflow `python.yml`, environment
   `release`.
-* The GitHub environment `release` must exist (**Settings → Environments**). It
-  currently has no protection rules. Adding required reviewers there would give
-  the PyPI train an approval gate like npm's.
+* The GitHub environment `release` (**Settings → Environments**) has required
+  reviewers and only lets `v*` tags deploy. Without it, a matching tag would
+  publish as soon as CI passes.
 
 ## npm (`tinyobj`)
 

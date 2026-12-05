@@ -917,9 +917,10 @@ static bool tobj_core_line(tobj_core_st *st, size_t p, size_t end) {
   return ok; /* unrecognized directives are skipped */
 }
 
-tobj_result tobj_core_parse(const uint8_t *buf, size_t len,
-                            const tobj_core_limits *lim, tobj_core_rec *out,
-                            size_t cap, size_t *nrec, size_t *err_line) {
+tobj_result tobj_core_parse_ex(const uint8_t *buf, size_t len,
+                               const tobj_core_limits *lim, tobj_core_rec *out,
+                               size_t cap, size_t *nrec, size_t *err_line,
+                               const tobj_core_state *in, tobj_core_state *next) {
   if (!lim || !nrec || !err_line) return TOBJ_ERR_INVALID_ARG;
   if (!buf && len) return TOBJ_ERR_INVALID_ARG;
   tobj_core_st st;
@@ -928,15 +929,15 @@ tobj_result tobj_core_parse(const uint8_t *buf, size_t len,
   st.out = out;
   st.cap = out != NULL ? cap : 0;
   st.nrec = 0;
-  st.nv = 0;
-  st.nvt = 0;
-  st.nvn = 0;
-  st.nev = 0;
-  st.line = 0;
-  st.cur_ev1 = 0;
-  st.cur_sg = 0;
+  st.nv = in ? in->nv : 0;
+  st.nvt = in ? in->nvt : 0;
+  st.nvn = in ? in->nvn : 0;
+  st.nev = in ? in->nev : 0;
+  st.line = in ? in->line : 0;
+  st.cur_ev1 = in ? in->cur_ev1 : 0;
+  st.cur_sg = in ? in->cur_sg : 0;
   st.err = TOBJ_OK;
-  size_t i = tobj_skip_bom(buf, len);
+  size_t i = st.line == 0 ? tobj_skip_bom(buf, len) : 0;
   bool ok = true;
   while (i < len && ok) {
     size_t e = tobj_next_eol(buf, i, len);
@@ -946,8 +947,23 @@ tobj_result tobj_core_parse(const uint8_t *buf, size_t len,
   }
   *nrec = st.nrec;
   *err_line = ok ? 0 : st.line; /* written once, after the loop */
+  if (next) {
+    next->nv = st.nv;
+    next->nvt = st.nvt;
+    next->nvn = st.nvn;
+    next->nev = st.nev;
+    next->line = st.line;
+    next->cur_ev1 = st.cur_ev1;
+    next->cur_sg = st.cur_sg;
+  }
   if (!ok) return st.err;
   return TOBJ_OK;
+}
+
+tobj_result tobj_core_parse(const uint8_t *buf, size_t len,
+                            const tobj_core_limits *lim, tobj_core_rec *out,
+                            size_t cap, size_t *nrec, size_t *err_line) {
+  return tobj_core_parse_ex(buf, len, lim, out, cap, nrec, err_line, NULL, NULL);
 }
 
 /* Records -> tessellator face inputs (verified glue, used by the loader):

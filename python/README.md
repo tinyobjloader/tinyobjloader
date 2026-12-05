@@ -203,17 +203,23 @@ Choosing a loading mode for large files (`bench_load.py`, quad grid with
 `vt`/`vn`, float32, x86_64 with all cores busy with another workload, so an
 idle machine will be faster):
 
-| mode | 156 MB file | 1.07 GB file | 11.3 GB file (173M triangles) | peak RSS |
+| mode | 115 MB file | 817 MB file | 4.3 GB file | peak RSS (large files) |
 | --- | --- | --- | --- | --- |
-| `load(num_threads=0)` (default) | 4.2 s | 29.1 s | does not fit | ~10x file |
-| `load(num_threads=-1)` | 1.6 s | 11.2 s | does not fit | ~4x file |
-| `iter_load(chunk_bytes=64 MB)` | 1.0 s | 7.2 s | 74.9 s | ~380 MB, flat |
+| `load(num_threads=0)` (default) | 2.1 s | 13.4 s | 67 s | ~1.0-1.1x file |
+| `load(num_threads=-1)` | 0.7 s | 4.5 s | 23 s | ~2.3-2.4x file |
+| `iter_load(chunk_bytes=64 MB)` | 1.0 s | 6.8 s | | ~350-500 MB, flat |
 
-* `num_threads=0` runs the formally verified core, which keeps one 112-byte
-  record per vertex and face corner while it builds the scene.
-* `num_threads=-1` / `N` uses the threaded dispatcher. It is faster and leaner
-  but it ignores `vw` skin weights and accepts some malformed input that the
-  verified core rejects, so it is not the default.
+`iter_load` also streamed an 11.3 GB file (173M triangles) in 75 s at ~380 MB.
+Small files show higher ratios because the interpreter and numpy alone take
+tens of MB.
+
+* `num_threads=0` runs the formally verified core. It parses the file in
+  8 MiB newline-aligned windows, returns each window's file pages to the OS
+  once parsed, and hands its arrays to the scene without copying, so the
+  peak is essentially the loaded scene.
+* `num_threads=-1` / `N` uses the threaded dispatcher. It is faster but keeps
+  the whole file mapped, ignores `vw` skin weights and accepts some malformed
+  input that the verified core rejects, so it is not the default.
 * `iter_load` never holds more than about one window, whatever the file size.
 
 ```bash

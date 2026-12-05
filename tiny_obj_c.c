@@ -16,6 +16,10 @@
  *   ... then tiny_obj_c_impl.inc is included once per precision.
  */
 
+/* madvise()/MADV_DONTNEED are hidden by glibc under strict -std=c11. */
+#if defined(TOBJ_ENABLE_MMAP) && !defined(_WIN32) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE 1
+#endif
 #include "tiny_obj_c.h"
 
 #ifndef TOBJ_NO_LIBC
@@ -134,6 +138,13 @@ static void *tobj_libc_calloc(void *ud, size_t count, size_t size,
   (void)align; /* calloc already returns max_align_t-aligned storage */
   return calloc(count ? count : 1, size ? size : 1);
 }
+static void *tobj_libc_realloc(void *ud, void *ptr, size_t old_size,
+                               size_t new_size, size_t align) {
+  (void)ud;
+  (void)old_size;
+  (void)align; /* realloc keeps malloc's alignment */
+  return realloc(ptr, new_size ? new_size : 1);
+}
 static void tobj_libc_free(void *ud, void *ptr, size_t size) {
   (void)ud;
   (void)size;
@@ -143,7 +154,7 @@ tobj_allocator tobj_default_allocator(void) {
   tobj_allocator a;
   a.alloc = tobj_libc_alloc;
   a.calloc = tobj_libc_calloc;
-  a.realloc = NULL;
+  a.realloc = tobj_libc_realloc;
   a.free = tobj_libc_free;
   a.max_alloc_size = 0;
   a.user_data = NULL;
@@ -224,10 +235,18 @@ typedef struct tobj_arena_block {
   /* payload follows immediately after the header */
 } tobj_arena_block;
 
+/* A block allocated outside the arena whose ownership the arena took over. */
+typedef struct tobj_arena_ext {
+  void *ptr;
+  size_t bytes;
+  struct tobj_arena_ext *next;
+} tobj_arena_ext;
+
 typedef struct tobj_arena {
   tobj_allocator alloc;
   tobj_arena_block *head;
   size_t default_block;
+  tobj_arena_ext *ext;
 } tobj_arena;
 
 #define TOBJ_ARENA_HDR \
@@ -238,6 +257,7 @@ static void tobj_arena_init(tobj_arena *ar, const tobj_allocator *a,
   ar->alloc = *a;
   ar->head = NULL;
   ar->default_block = default_block ? default_block : (size_t)(64 * 1024);
+  ar->ext = NULL;
 }
 
 static unsigned char *tobj_arena_block_data(tobj_arena_block *b) {
@@ -292,6 +312,9 @@ static void *tobj_arena_dup(tobj_arena *ar, const void *src, size_t size,
 }
 
 static void tobj_arena_destroy(tobj_arena *ar) {
+  for (tobj_arena_ext *e = ar->ext; e; e = e->next)
+    tobj_free(&ar->alloc, e->ptr, e->bytes);
+  ar->ext = NULL;
   tobj_arena_block *b = ar->head;
   while (b) {
     tobj_arena_block *next = b->next;
@@ -399,11 +422,36 @@ static void *tobj_vec_at(tobj_vec *v, size_t i) {
 
 /* Copy a vector's used contents into freshly arena-allocated storage.
  * Returns NULL when count==0 (callers treat that as an empty buffer). */
+/* Move the vector's contents into the arena. Large vectors hand their block
+ * over (shrunk to fit when the allocator can realloc) instead of being
+ * copied, so finishing a load does not need the output twice. The vector is
+ * left empty either way. */
+#define TOBJ_VEC_ADOPT_BYTES ((size_t)64 * 1024)
 static void *tobj_vec_finalize(tobj_vec *v, tobj_arena *ar, size_t align) {
   if (v->count == 0) return NULL;
-  size_t bytes;
+  size_t bytes, cap_bytes;
   if (!tobj_size_mul(v->count, v->elem, &bytes)) return NULL;
-  return tobj_arena_dup(ar, v->data, bytes, align);
+  if (!tobj_size_mul(v->cap, v->elem, &cap_bytes)) return NULL;
+  if (bytes < TOBJ_VEC_ADOPT_BYTES || align > 16)
+    return tobj_arena_dup(ar, v->data, bytes, align);
+  tobj_arena_ext *e =
+      (tobj_arena_ext *)tobj_arena_alloc(ar, sizeof(tobj_arena_ext), 16);
+  if (!e) return NULL;
+  void *p = v->data;
+  if (ar->alloc.realloc && cap_bytes > bytes) {
+    void *q = tobj_realloc(&ar->alloc, p, cap_bytes, bytes, 16);
+    if (q) {
+      p = q;
+      cap_bytes = bytes;
+    }
+  }
+  e->ptr = p;
+  e->bytes = cap_bytes;
+  e->next = ar->ext;
+  ar->ext = e;
+  v->data = NULL;
+  v->count = v->cap = 0;
+  return p;
 }
 
 /* ======================================================================= */
@@ -610,6 +658,23 @@ static size_t tobj_skip_bom(const uint8_t *buf, size_t len) {
 
 /* Index of the next '\n' or '\r' at or after i, or len if none. SIMD when
  * available; the scalar tail and fallback are always correct. */
+#ifndef TOBJ_CORE_WINDOW_BYTES
+#define TOBJ_CORE_WINDOW_BYTES ((size_t)8 << 20)
+#endif
+
+/* End of the window starting at `pos`: just past the last '\n' within
+ * TOBJ_CORE_WINDOW_BYTES, else past the first '\n' after it, else len. */
+static size_t tobj_core_window_end(const uint8_t *b, size_t pos, size_t len) {
+  size_t want = TOBJ_CORE_WINDOW_BYTES ? TOBJ_CORE_WINDOW_BYTES : 1;
+  if (len - pos <= want) return len;
+  size_t lim = pos + want;
+  for (size_t i = lim; i > pos; i--)
+    if (b[i - 1] == '\n') return i;
+  for (size_t i = lim; i < len; i++)
+    if (b[i] == '\n') return i + 1;
+  return len;
+}
+
 static size_t tobj_next_eol(const uint8_t *b, size_t i, size_t len) {
 #if defined(TOBJ_SIMD_X86) && defined(__AVX2__)
   const __m256i nl = _mm256_set1_epi8('\n');
@@ -1040,6 +1105,33 @@ static void tobj_file_close(tobj_file_buf *fb) {
 #endif
   if (fb->mode == 0 && fb->cap) tobj_free(&fb->alloc, (void *)fb->data, fb->cap);
   fb->data = NULL;
+}
+
+/* Parsed windows of a mapped file are not read again: give their pages back
+ * so a load does not keep the whole input resident. A private read-only
+ * mapping re-faults from the file if it ever is touched again. */
+typedef struct tobj_file_drop {
+  const tobj_file_buf *fb;
+  size_t done; /* bytes from the start already dropped (page multiple) */
+} tobj_file_drop;
+
+static void tobj_file_consumed(void *ud, const uint8_t *p, size_t n) {
+  tobj_file_drop *d = (tobj_file_drop *)ud;
+#if defined(TOBJ_ENABLE_MMAP) && !defined(_WIN32) && defined(MADV_DONTNEED)
+  if (d->fb->mode != 1) return;
+  long pg = sysconf(_SC_PAGESIZE);
+  if (pg <= 0) return;
+  size_t end = (size_t)(p - d->fb->data) + n;
+  end -= end % (size_t)pg;
+  if (end > d->done) {
+    madvise((void *)(d->fb->data + d->done), end - d->done, MADV_DONTNEED);
+    d->done = end;
+  }
+#else
+  (void)d;
+  (void)p;
+  (void)n;
+#endif
 }
 
 typedef struct tobj_file_res_ctx {
