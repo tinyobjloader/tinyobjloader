@@ -217,3 +217,17 @@ def test_multithreaded_matches_singlethreaded(tmp_path):
 
     assert flat(single.attrib.vertices) == flat(threaded.attrib.vertices)
     assert rows(single.shapes[0].mesh.indices) == rows(threaded.shapes[0].mesh.indices)
+
+
+def test_non_ascii_path(tmp_path):
+    import shutil
+
+    folder = tmp_path / "モデル ü"
+    folder.mkdir()
+    for name in ("cube.obj", "cube.mtl"):
+        shutil.copy(MODELS / name, folder / name)
+    scene = tobj.load(folder / "cube.obj")
+    reference = tobj.load(MODELS / "cube.obj")
+    assert len(scene.attrib.vertices) == len(reference.attrib.vertices)
+    assert [m.name for m in scene.materials] == [m.name for m in reference.materials]
+    assert len(scene.materials) > 0
