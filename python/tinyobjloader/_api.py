@@ -719,6 +719,9 @@ def _options(triangulate, vertex_colors, vertex_color_fallback, freeform,
     return opts
 
 
+# The single-threaded verified core is the default: the threaded legacy
+# dispatcher is ~2.6x faster and needs ~40% of the memory on large files, but
+# it drops `vw` skin weights and accepts some input the core rejects.
 DEFAULT_NUM_THREADS = 0
 
 
@@ -735,8 +738,11 @@ def load(
 ) -> ObjScene:
     """Load an `.obj` file (and the `.mtl` libraries it names) from disk.
 
-    ``num_threads``: ``0`` single-threaded, ``-1`` all cores, ``N`` threads.
-    For files too large for memory use :func:`iter_load`.
+    ``num_threads``: ``None``/``0`` runs the single-threaded, formally
+    verified core (peak memory ~10x the file size). ``-1`` (all cores) or
+    ``N`` uses the threaded dispatcher: ~2.6x faster at ~4x the file size,
+    but it ignores ``vw`` skin weights and is less strict about malformed
+    input. For files that do not fit in memory use :func:`iter_load`.
     """
     bits = _precision_tag(precision)
     if num_threads is None:

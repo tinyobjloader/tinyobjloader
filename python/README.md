@@ -176,22 +176,34 @@ Wheels are built with the loader's file features enabled:
 * **mmap** file loads map the `.obj` instead of copying it into the heap, which
   lowers peak memory for large scenes (POSIX; Windows falls back to stdio);
 * **SIMD** newline scanning (x86 SSE2/AVX2, AArch64 NEON, scalar elsewhere);
-* the **threaded prepass** is compiled in and stays opt-in at run time:
-  `num_threads=0` (default) is the single-threaded verified core,
-  `num_threads=-1` uses all cores and `N` uses N threads. The threaded path
-  uses the legacy dispatcher: it is several times faster on large files but
-  uses a little more memory.
+* the **threaded prepass** is compiled in and stays opt-in at run time.
 
-A ~1M-triangle benchmark is included; it generates its fixture outside the
-repository on first run (20 MB at `--resolution 708`):
+Choosing a loading mode for large files (`bench_load.py`, quad grid with
+`vt`/`vn`, float32, x86_64 with all cores busy with another workload, so an
+idle machine will be faster):
+
+| mode | 156 MB file | 1.07 GB file | 11.3 GB file (173M triangles) | peak RSS |
+| --- | --- | --- | --- | --- |
+| `load(num_threads=0)` (default) | 4.2 s | 29.1 s | does not fit | ~10x file |
+| `load(num_threads=-1)` | 1.6 s | 11.2 s | does not fit | ~4x file |
+| `iter_load(chunk_bytes=64 MB)` | 1.0 s | 7.2 s | 74.9 s | ~380 MB, flat |
+
+* `num_threads=0` runs the formally verified core, which keeps one 112-byte
+  record per vertex and face corner while it builds the scene.
+* `num_threads=-1` / `N` uses the threaded dispatcher. It is faster and leaner
+  but it ignores `vw` skin weights and accepts some malformed input that the
+  verified core rejects, so it is not the default.
+* `iter_load` never holds more than about one window, whatever the file size.
 
 ```bash
-python tests/python/benchmarks/bench_load.py
-python tests/python/benchmarks/bench_load.py --resolution 1000 --num-threads -1
+python tests/python/benchmarks/bench_load.py --size-mb 1000 --repeat 3
+python tests/python/benchmarks/bench_load.py --size-mb 10000 --modes iter
 ```
 
-It reports file/memory load times, peak RSS, and array access throughput.
-`TINYOBJ_BENCH=1 pytest -q -s` runs the same load benchmark as a test.
+Fixtures are cached in `$TINYOBJ_BENCH_DIR` (default
+`~/.cache/tinyobjloader-bench`); avoid a RAM-backed `/tmp` for multi-GB files.
+Each mode runs in its own process so the reported peak RSS is its own.
+`TINYOBJ_BENCH=1 pytest -q -s` runs a small load benchmark as a test.
 
 ## Free-threaded Python
 

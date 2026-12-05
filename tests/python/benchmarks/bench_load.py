@@ -1,208 +1,148 @@
 #!/usr/bin/env python3
-"""Benchmark loading ~1M triangles and accessing the loaded arrays.
+"""Benchmark loading large .obj files: wall time, throughput and peak RSS.
 
-The fixture is a regular quad grid, generated once and cached (outside the
-repository) because it is ~20 MB of text. Generation time is not measured.
+The fixture is a regular quad grid with positions, texcoords and normals
+(``f a/a/a ...``), sized by ``--size-mb``. It is generated once and cached in
+``$TINYOBJ_BENCH_DIR`` (default ``~/.cache/tinyobjloader-bench``; avoid a
+tmpfs such as ``/tmp`` for multi-GB files, it is backed by RAM).
 
-    python tests/python/benchmarks/bench_load.py
-    python tests/python/benchmarks/bench_load.py --resolution 1000 --repeat 5
+Every mode runs in a fresh subprocess so its peak RSS is its own:
 
-``--resolution 708`` is roughly one million triangles (499,849 quads), while
-``--resolution 1000`` gives one million vertices and two million triangles.
+    python tests/python/benchmarks/bench_load.py --size-mb 20
+    python tests/python/benchmarks/bench_load.py --size-mb 1000 --repeat 3
+    python tests/python/benchmarks/bench_load.py --size-mb 10000 --modes iter,load
 
-Set ``--num-threads -1`` to use the loader's internal multithreading (only
-available when the extension was built with ``TOBJ_ENABLE_MULTITHREADING``;
-otherwise the option is silently single-threaded).
+Modes: ``load`` (single-threaded), ``load-mt`` (``num_threads=-1``),
+``merged`` (load + ``ObjScene.merged()``), ``iter`` (``iter_load``, touching
+every chunk's triangles).
 """
 
 from __future__ import annotations
 
 import argparse
-import gc
+import json
+import math
 import os
+import resource
 import statistics
+import subprocess
 import sys
 import time
 from pathlib import Path
 
-import tinyobjloader as tobj
-
-CACHE_DIR = Path(os.environ.get("TINYOBJ_BENCH_DIR", Path(os.environ.get("TMPDIR", "/tmp")) / "tinyobjloader-bench"))
+CACHE_DIR = Path(
+    os.environ.get(
+        "TINYOBJ_BENCH_DIR", Path.home() / ".cache" / "tinyobjloader-bench"
+    )
+)
+MODES = ("load", "load-mt", "merged", "iter")
+# Bytes per grid cell (one vertex, texcoord, normal line + one quad), roughly.
+BYTES_PER_CELL = 150
 
 
 def generate(path: Path, resolution: int) -> None:
-    """Write a resolution x resolution quad grid as a Wavefront .obj file."""
+    """Write a resolution x resolution grid with vt/vn and quad faces."""
     if path.exists() and path.stat().st_size > 0:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(".tmp")
     started = time.perf_counter()
-    with open(tmp, "w", buffering=1 << 20) as handle:
+    step = 1.0 / resolution
+    with open(tmp, "w", buffering=1 << 24) as handle:
         write = handle.write
         for row in range(resolution):
-            for column in range(resolution):
-                write(f"v {column} {row} 0\n")
+            y = row * step
+            write("".join(f"v {c * step:.6f} {y:.6f} 0.000000\n" for c in range(resolution)))
+        for row in range(resolution):
+            y = row * step
+            write("".join(f"vt {c * step:.6f} {y:.6f}\n" for c in range(resolution)))
+        write("vn 0 0 1\n")
         for row in range(resolution - 1):
             base = row * resolution + 1
-            next_base = base + resolution
-            for column in range(resolution - 1):
-                a = base + column
-                b = a + 1
-                d = next_base + column
-                e = d + 1
-                write(f"f {a} {b} {e} {d}\n")
+            below = base + resolution
+            write(
+                "".join(
+                    f"f {a}/{a}/1 {a + 1}/{a + 1}/1 {b + 1}/{b + 1}/1 {b}/{b}/1\n"
+                    for a, b in zip(range(base, base + resolution - 1),
+                                    range(below, below + resolution - 1))
+                )
+            )
     tmp.replace(path)
     print(
-        f"generated {path} ({path.stat().st_size / 1e6:.1f} MB) "
-        f"in {time.perf_counter() - started:.2f}s"
+        f"generated {path} ({path.stat().st_size / 1e6:.0f} MB) "
+        f"in {time.perf_counter() - started:.1f}s",
+        flush=True,
     )
 
 
-def rss_bytes() -> int:
-    """Current resident set size in bytes (Linux; peak on other platforms)."""
-    try:
-        with open("/proc/self/statm", "r", encoding="ascii") as handle:
-            return int(handle.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
-    except (OSError, ValueError, IndexError):
-        import resource
-
-        usage = resource.getrusage(resource.RUSAGE_SELF)
-        divisor = 1 if sys.platform == "darwin" else 1024
-        return int(usage.ru_maxrss / divisor)
+def peak_rss_mb() -> float:
+    usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return usage / (1e6 if sys.platform == "darwin" else 1e3)
 
 
-def benchmark(name, func, repeat: int):
-    times = []
-    for _ in range(repeat):
-        gc.collect()
-        started = time.perf_counter()
-        value = func()
-        times.append(time.perf_counter() - started)
-        del value
-    gc.collect()
-    best = min(times)
-    median = statistics.median(times)
-    print(f"{name:<28} best {best * 1e3:8.1f} ms   median {median * 1e3:8.1f} ms")
+def child(mode: str, path: str, precision: int, chunk_mb: int) -> None:
+    import tinyobjloader as tobj
 
-
-def array_benchmarks(scene: tobj.ObjScene, repeat: int) -> None:
-    vertices = scene.attrib.vertices
-    indices = scene.shapes[0].mesh.indices
-    counts = scene.shapes[0].mesh.num_face_vertices
-
-    if hasattr(vertices, "sum"):
-        def vertex_access():
-            return float(vertices[:, 2].sum()) + float(vertices[:, 0].min())
-
-        def index_access():
-            corners = indices[:, 0]
-            return int(corners.sum()) + int(counts.sum())
-
-        vertex_elements = len(vertices)
-        index_elements = len(indices)
+    base_rss = peak_rss_mb()
+    started = time.perf_counter()
+    if mode == "iter":
+        faces = 0
+        for chunk in tobj.iter_load(path, precision=precision, chunk_bytes=chunk_mb << 20):
+            faces += len(chunk.triangles())
     else:
-        def vertex_access():
-            total = 0.0
-            for i in range(0, len(vertices), 3):
-                total += vertices[i]
-            return total
+        threads = -1 if mode == "load-mt" else 0
+        scene = tobj.load(path, precision=precision, num_threads=threads)
+        if mode == "merged":
+            faces = scene.merged().num_faces
+        else:
+            faces = sum(shape.mesh.num_faces for shape in scene.shapes)
+    elapsed = time.perf_counter() - started
+    print(json.dumps({
+        "seconds": elapsed,
+        "faces": faces,
+        "peak_rss_mb": peak_rss_mb(),
+        "base_rss_mb": base_rss,
+    }))
 
-        def index_access():
-            total = 0
-            for i in range(0, len(indices), 3):
-                total += indices[i]
-            return total
 
-        vertex_elements = len(vertices) // 3
-        index_elements = len(indices)
-
-    for name, func, elements in (
-        ("vertex access", vertex_access, vertex_elements),
-        ("corner index access", index_access, index_elements),
-    ):
-        times = []
-        for _ in range(repeat):
-            started = time.perf_counter()
-            func()
-            times.append(time.perf_counter() - started)
-        best = min(times)
-        rate = elements / best / 1e6
-        print(
-            f"{name:<28} best {best * 1e3:8.1f} ms   "
-            f"{rate:8.1f} M elements/s"
-        )
+def run_mode(mode: str, path: Path, args) -> dict:
+    out = subprocess.run(
+        [sys.executable, __file__, "--child", mode, "--path", str(path),
+         "--precision", str(args.precision), "--chunk-mb", str(args.chunk_mb)],
+        check=True, capture_output=True, text=True,
+    )
+    return json.loads(out.stdout.strip().splitlines()[-1])
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolution", type=int, default=708)
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--size-mb", type=float, default=20)
     parser.add_argument("--repeat", type=int, default=3)
-    parser.add_argument(
-        "--precision", choices=("32", "64"), default="32", help="real precision"
-    )
-    parser.add_argument(
-        "--num-threads",
-        type=int,
-        default=0,
-        help="0 = single-threaded (default), -1 = all cores, N = N threads",
-    )
-    parser.add_argument("--skip-memory", action="store_true")
+    parser.add_argument("--precision", type=int, choices=(32, 64), default=32)
+    parser.add_argument("--chunk-mb", type=int, default=64)
+    parser.add_argument("--modes", default=",".join(MODES))
+    parser.add_argument("--child", choices=MODES, help=argparse.SUPPRESS)
+    parser.add_argument("--path", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
-    path = CACHE_DIR / f"grid_{args.resolution}.obj"
-    generate(path, args.resolution)
+    if args.child:
+        child(args.child, args.path, args.precision, args.chunk_mb)
+        return 0
+
+    resolution = max(2, int(math.sqrt(args.size_mb * 1e6 / BYTES_PER_CELL)))
+    path = CACHE_DIR / f"grid_uv_{resolution}.obj"
+    generate(path, resolution)
     size_mb = path.stat().st_size / 1e6
-    precision = int(args.precision)
-
-    print(
-        f"\ntinyobjloader {tobj.__version__}  "
-        f"file {size_mb:.1f} MB  precision {precision}  "
-        f"threads {args.num_threads}\n"
-    )
-
-    before = rss_bytes()
-    scene = tobj.load_obj(
-        str(path), precision=precision, num_threads=args.num_threads
-    )
-    after = rss_bytes()
-    (shape,) = scene.shapes
-    print(
-        f"loaded {len(scene.attrib.vertices):,} vertices, "
-        f"{shape.mesh.num_faces:,} faces, "
-        f"{shape.mesh.num_indices:,} corners "
-        f"(RSS {before / 1e6:.0f} -> {after / 1e6:.0f} MB)"
-    )
-    del scene
-    gc.collect()
-
-    benchmark(
-        "load_obj (file)",
-        lambda: tobj.load_obj(
-            str(path), precision=precision, num_threads=args.num_threads
-        ),
-        args.repeat,
-    )
-
-    data = path.read_bytes()
-    benchmark(
-        "load_obj_from_memory",
-        lambda blob=data: tobj.load_obj_from_memory(
-            blob, precision=precision, num_threads=args.num_threads
-        ),
-        args.repeat,
-    )
-    del data
-    gc.collect()
-
-    scene = tobj.load_obj(
-        str(path), precision=precision, num_threads=args.num_threads
-    )
-    array_benchmarks(scene, max(args.repeat, 5))
-    peak = rss_bytes()
-    print(f"{'peak RSS':<28} {peak / 1e6:.1f} MB")
-    del scene
-    gc.collect()
-    print(f"{'RSS after release':<28} {rss_bytes() / 1e6:.1f} MB")
+    print(f"file {path} {size_mb:.0f} MB, {(resolution - 1) ** 2 * 2:,} triangles, "
+          f"precision {args.precision}, repeat {args.repeat} (median)")
+    print(f"{'mode':<10} {'seconds':>9} {'MB/s':>8} {'peak RSS MB':>12} {'RSS/file':>9}")
+    for mode in args.modes.split(","):
+        runs = [run_mode(mode, path, args) for _ in range(args.repeat)]
+        seconds = statistics.median(r["seconds"] for r in runs)
+        rss = max(r["peak_rss_mb"] for r in runs)
+        print(f"{mode:<10} {seconds:9.2f} {size_mb / seconds:8.0f} {rss:12.0f} "
+              f"{rss / size_mb:9.2f}", flush=True)
     return 0
 
 
