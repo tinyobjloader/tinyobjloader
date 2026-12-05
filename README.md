@@ -103,7 +103,6 @@ Copyright (c) 2012-Present, Syoyo Fujita and many contributors.
 
 ### Third party licenses.
 
-* pybind11 : BSD-style license.
 * mapbox earcut.hpp: ISC License.
 
 ## Usage
@@ -513,20 +512,47 @@ tarball. The release procedure is in [web/PUBLISHING.md](web/PUBLISHING.md).
 $ python -m pip install tinyobjloader
 ```
 
-See [python/sample.py](python/sample.py) for example use of Python binding of tinyobjloader.
+The binding wraps the pure-C11 loader with the CPython C API. It targets the
+stable ABI (Python 3.11+), ships free-threaded (`cp313t`/`cp314t`) wheels, and
+treats NumPy as optional: arrays are zero-copy read-only `memoryview` objects
+unless numpy is installed, in which case they are `numpy.ndarray` views.
+
+```python
+import tinyobjloader as tobj
+
+scene = tobj.load_obj("model.obj")           # precision=64 for float64
+print(scene.attrib.vertices.shape)           # (N, 3)
+
+for shape in scene.shapes:
+    print(shape.name, shape.mesh.indices.shape, shape.mesh.num_face_vertices)
+for material in scene.materials:
+    print(material.name, material.diffuse, material.diffuse_texname)
+
+tris = tobj.tessellate([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])
+print(tris.indices)                          # (num_triangles, 3) uint32
+
+subd = tobj.parse_subd(scene.shapes[0])      # requires triangulate=False
+skel = tobj.parse_skel(scene)                # skel_* lines and vw weights
+mtlx = tobj.parse_mtlx(open("model.mtl").read())
+print(tobj.write_obj(scene)[:200])
+```
+
+The full API (including MaterialX-in-MTL, skeletons and the `.obj` writer) is
+documented in [python/README.md](python/README.md).
 
 ### CI + PyPI upload
 
-cibuildwheels + twine upload for each git tagging event is handled in Github Actions.
+The version lives in `pyproject.toml` (`2.0.0rc15`). cibuildwheel builds
+`cp311-abi3` wheels (covering Python 3.11+), plus free-threaded
+`cp313t`/`cp314t` wheels, and publishes them with trusted publishing
+(OIDC, no tokens) when a `v*` tag is pushed.
 
-#### How to bump version(For developer)
+#### How to bump version (For developer)
 
-* Bump version in CMakeLists.txt
+* Bump `version` in `pyproject.toml`.
 * Commit and push `release`. Confirm C.I. build is OK.
-* Create tag starting with `v`(e.g. `v2.1.0`)
-* `git push --tags`
-  * version settings is automatically handled in python binding through setuptools_scm.
-  * cibuildwheels + pypi upload (through twine) will be automatically triggered in Github Actions.
+* Create tag starting with `v` (e.g. `v2.0.0-rc.16`) and `git push origin <tag>`.
+  * `python.yml` builds the wheels and uploads them to PyPI.
 
 ## Developer guide
 
@@ -537,10 +563,10 @@ number and its own tag namespace. Do not mix them.
 
 | | C++ library / PyPI | npm package (`web/`) |
 | --- | --- | --- |
-| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / setuptools_scm | `web/package.json` |
+| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / `pyproject.toml` (PyPI) | `web/package.json` |
 | Tag pattern | `v*` (e.g. `v3.1.0`) | `npm-v*` (e.g. `npm-v2.0.0-rc.13`) |
 | Workflow | `unit.yml`, `python.yml` | `npm-publish.yml` |
-| Current version | `2.0.0-rc.13` | `2.0.0-rc.13` |
+| Current version | `2.0.0-rc.13` (C++), `2.0.0rc15` (PyPI) | `2.0.0-rc.13` |
 
 The `npm-` prefix is not cosmetic. The repository already has ~93 `v*` tags, and
 those versions do not track the npm package version. An npm workflow triggered on

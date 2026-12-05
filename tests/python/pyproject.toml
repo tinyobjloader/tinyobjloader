@@ -1,12 +1,19 @@
 [project]
 name = "tinyobjloader-tests"
-version = "0.0.1"
-description = "Tests for tinyobjloader Python bindings"
+version = "0.0.0"
+description = "Tests for the tinyobjloader Python bindings"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 
-dependencies = ["pytest>=8.0", "black==25.11.0"]
+# numpy is optional: the no-numpy path is tested separately in CI.
+dependencies = ["pytest>=8.0"]
 
 [build-system]
 requires = ["hatchling>=1.24"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tinyobjloader_tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tinyobjloader_tests"]

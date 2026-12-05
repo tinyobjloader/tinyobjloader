@@ -1,68 +1,48 @@
 [build-system]
-
-requires = [
-    # NOTE: setuptools_scm>=8 is not supported in py3.6 cibuildwheel env.
-    # so use older setuptools_scm for a while
-    #"setuptools>=64",
-    #"setuptools_scm>=8",
-    "setuptools>=45",
-    "setuptools_scm[toml]<8",
-    "wheel",
-    "pybind11>=2.10.0",
-]
+requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
-
-[tool.black]
-line-length = 140
-force-exclude = '''
-(
-    /deps/.*$
-    | /kuroga.py$
-    | /config-msvc.py$
-    | /config-posix.py$
-    | ^python/build/.*$
-    | ^python/dist/.*$
-    | ^python/tinyobjloader.egg-info/.*$
-)
-'''
 
 [project]
 name = "tinyobjloader"
+version = "2.0.0rc15"
+description = "Tiny but powerful Wavefront OBJ loader (C11 core, numpy optional)"
+readme = { file = "python/README.md", content-type = "text/markdown" }
+requires-python = ">=3.11"
 license = { text = "MIT AND ISC" }
+authors = [{ name = "Syoyo Fujita", email = "syoyo@lighttransport.com" }]
+keywords = ["obj", "wavefront", "3d", "mesh", "loader", "tessellation", "subdivision"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Artistic Software",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Operating System :: OS Independent",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+]
+dependencies = []
 
-# version: Use setuptools_scm
-dynamic = ["version", "classifiers", "authors", "description"]
+[project.optional-dependencies]
+numpy = ["numpy>=1.26"]
 
+[project.urls]
+Homepage = "https://github.com/tinyobjloader/tinyobjloader"
+Source = "https://github.com/tinyobjloader/tinyobjloader"
 
-readme = {file = "README.md", content-type = "text/markdown"}
+[tool.setuptools]
+package-dir = { "tinyobjloader" = "python/tinyobjloader" }
+packages = ["tinyobjloader"]
 
-# Project URLs in pyproject.toml is not mature.
-# so write it to setup.py
-# https://github.com/pypa/packaging-problems/issues/606
-#
-# [project.urils]
-
-
-[tool.setuptools_scm]
-# setuptools_scm>=8
-#version_file = "python/_version.py"
-
-# setuptools_scm<8
-write_to = "python/_version.py"
+[tool.setuptools.package-data]
+tinyobjloader = ["py.typed"]
 
 [tool.cibuildwheel]
-# Disable aarch64 build since it's too slow to build(docker + qemu).
-#
-# cibuildwheel v4 notes:
-#   * v4 no longer builds CPython 3.8, so the "cp38-*" skip is redundant but
-#     harmless; it is kept so an older cibuildwheel still behaves the same.
-#   * v4.2+ builds CPython 3.15 by default, and v4 has free-threaded builds
-#     (cp314t/cp315t). This project is not free-threading ready, so skip those
-#     explicitly; otherwise CI starts producing t-wheels.
-skip = ["cp38-*", "cp314t-*", "cp315t-*", "*_aarch64*"]
-
-# This extension module is not abi3 and doesn't use the limited API, so v4's
-# default "abi3audit --strict --report {abi3_wheel}" audit would be pointless
-# (it skips non-abi3 wheels anyway, but pinning the option makes the intent
-# explicit and avoids installing abi3audit at all).
-audit-command = ""
+# Build one abi3 wheel on cp311 (covers 3.11+) and free-threaded wheels for
+# the recent no-GIL interpreters. setup.py turns off the limited API for the
+# free-threaded builds so they can declare Py_MOD_GIL_NOT_USED.
+build = ["cp311-*", "cp313t-*", "cp314t-*"]
+skip = ["*_i686", "*_aarch64", "*-musllinux_*"]

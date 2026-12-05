@@ -17,7 +17,9 @@ and a change usually belongs in one of them, not all.
   MaterialX-in-MTL, subdivision tags, skeletons/skinning and canonical `.obj`
   writing.
 - `web/` — WebAssembly build of the C11 loader + the `tinyobj` npm package.
-- `python/` — CPython binding (`tinyobjloader` on PyPI).
+- `python/` — CPython binding (`tinyobjloader` on PyPI): a C11 extension
+  (`python/src/tobj_python.c` + two per-precision `.inc` files) plus the
+  numpy-optional `python/tinyobjloader/` package. No pybind11, no C++.
 - `formal/` — Lean 4 models that are the normative spec for the `C` sidecars.
 
 No exceptions/exotic runtime requirements in the C layer; no libc in the core
@@ -41,7 +43,7 @@ examples/                    Standalone example apps (separate builds)
 experimental/stream/         Streaming OBJ parser; USED by tests/ and fuzzers
 formal/                      Lean 4 specs + proofs (Obj, Mtlx, Subd, Skel, Tess)
 web/                         WASM build + npm package (package root)
-python/                      CPython binding (setuptools + CMake)
+python/                      CPython C-API binding (setuptools; abi3 + free-threaded)
 blender/                     Blender add-on (skeletons, OpenSubdiv)
 doc/                         Docs; doc/site/ is generated MkDocs output
 lib/tess/                    Standalone C11 tessellation sub-project
@@ -157,7 +159,7 @@ tag namespaces; do not mix them.
 
 | | C++ / PyPI | npm (`web/`) |
 | --- | --- | --- |
-| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / setuptools_scm | `web/package.json` |
+| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / `pyproject.toml` (PyPI) | `web/package.json` |
 | Tag pattern | `v*` (e.g. `v3.1.0`) | `npm-v*` (e.g. `npm-v2.0.0-rc.13`) |
 | Workflow | `unit.yml`, `python.yml` | `npm-publish.yml` |
 

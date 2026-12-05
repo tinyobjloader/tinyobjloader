@@ -3,78 +3,62 @@ name: Python
 on: [push, pull_request]
 
 jobs:
-  # Disabled for now, but the blocker is fixed: black is now 25.11.0 in
-  # tests/python (it was 22.10.0, which called ast.Str and crashed under the
-  # Python 3.13 that this job uses). The command runs cleanly now and simply
-  # reports existing formatting differences across blender/, lib/tess/,
-  # formal/tools/ and tools/ (~34 files), so enabling it today would fail CI
-  # until the tree is reformatted in a dedicated commit.
-  #
-  # To re-enable: reformat the tree with `uv run --project . black ../..`
-  # from tests/python, then drop the `if: false` below.
-  check_format:
-    name: Check Python code format
-    if: false  # tree not yet reformatted; see note above
+  build_abi3:
+    name: Build abi3 wheel (cp311+, x86_64 manylinux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "latest"
-
-      - name: Set up Python and install dependencies
-        working-directory: tests/python
-        run: uv sync --project . --python 3.13
-
-      - name: Check code format
-        working-directory: tests/python
-        run: uv run --project . black --check ../..
-
-  build_wheels_quick:
-    name: Build wheels for quick testing
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true  # Optional, use if you use setuptools_scm
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
-          # These are the only wheels we need for the `test_wheels` job. For
-          # faster iteration times, we limit the job to only build these wheels.
-          # Restrict to CPython to avoid building unused PyPy wheels.
-          CIBW_BUILD: "cp*-manylinux_x86_64"
+          # setup.py builds against the stable ABI (3.11) and tags the wheel
+          # cp311-abi3, which covers every later CPython.
+          CIBW_BUILD: "cp311-manylinux_x86_64"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: cibw-wheels-quick
+          name: cibw-wheels-abi3
+          path: ./wheelhouse/*.whl
+
+  build_free_threaded:
+    name: Build and test free-threaded wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v4.3.5
+        env:
+          CIBW_BUILD: "cp313t-manylinux_x86_64 cp314t-manylinux_x86_64"
+          # These builds deliberately do not use the limited API, so the module
+          # can declare Py_MOD_GIL_NOT_USED. Test them in the same container.
+          CIBW_TEST_COMMAND: "python -m pytest {project}/tests/python -q"
+          CIBW_TEST_REQUIRES: "pytest numpy"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cibw-wheels-ft
           path: ./wheelhouse/*.whl
 
   test_wheels:
-    name: Test wheels with Python ${{ matrix.python-version }} and NumPy ${{ matrix.numpy-version }}
-    needs: [build_wheels_quick]
+    name: Test abi3 wheel on Python ${{ matrix.python-version }}
+    needs: [build_abi3]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - python-version: "3.9"
-            numpy-version: "1.25.2"
-          - python-version: "3.10"
-            numpy-version: "1.26.4"
           - python-version: "3.11"
             numpy-version: "1.26.4"
           - python-version: "3.12"
-            numpy-version: "1.26.4"
-          - python-version: "3.11"
             numpy-version: "2.4.2"
-          - python-version: "3.12"
+          - python-version: "3.13"
             numpy-version: "2.4.2"
-    
+          - python-version: "3.14"
+            # No numpy: exercises the raw memoryview path (test_no_numpy.py).
+            numpy-version: ""
+
     steps:
       - uses: actions/checkout@v7
 
@@ -86,26 +70,25 @@ jobs:
       - name: Download wheel artifacts
         uses: actions/download-artifact@v8
         with:
-          pattern: cibw-wheels-quick
+          name: cibw-wheels-abi3
           path: dist
-          merge-multiple: true
-      
-      - name: Set up Python ${{ matrix.python-version }} and install dependencies
+
+      - name: Set up Python and install test dependencies
         working-directory: tests/python
         run: uv sync --project . --python ${{ matrix.python-version }}
 
-      - name: Install NumPy ${{ matrix.numpy-version }}
+      - name: Install NumPy
+        if: matrix.numpy-version != ''
         working-directory: tests/python
-        run: |
-          uv pip install --project . --only-binary :all: numpy==${{ matrix.numpy-version }}
+        run: uv pip install --project . --only-binary :all: numpy==${{ matrix.numpy-version }}
 
-      - name: Install manylinux wheel built for Python ${{ matrix.python-version }}
+      - name: Install wheel
         working-directory: tests/python
-        run: uv pip install --project . ../../dist/*cp$(echo ${{ matrix.python-version }} | tr -d .)*.whl
-      
+        run: uv pip install --project . ../../dist/*.whl
+
       - name: Run tests
         working-directory: tests/python
-        run: uv run --project . pytest
+        run: uv run --project . pytest -q
 
   build_wheels_main:
     name: Build remaining wheels on ${{ matrix.os }}
@@ -116,53 +99,39 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true  # Optional, use if you use setuptools_scm
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
-            CIBW_ARCHS_MACOS: "x86_64 universal2 arm64"
-            CIBW_ARCHS_WINDOWS: "AMD64"
-            # The quick build has already taken care of manylinux.
-            # NOTE: CIBW_SKIP *replaces* [tool.cibuildwheel].skip from
-            # pyproject.toml instead of merging with it, which would silently
-            # re-enable the free-threaded (cp314t/cp315t) wheels. cibuildwheel
-            # v4's CIBW_INHERIT appends the config-file value back on.
-            CIBW_INHERIT: "skip:append"
-            CIBW_SKIP: "*-manylinux_x86_64"
+          CIBW_ARCHS_MACOS: "x86_64 universal2 arm64"
+          CIBW_ARCHS_WINDOWS: "AMD64"
+          # The abi3 and free-threaded x86_64 wheels are built above.
+          # NOTE: CIBW_SKIP *replaces* [tool.cibuildwheel].skip, so inherit the
+          # config-file value with CIBW_INHERIT (cibuildwheel v4).
+          CIBW_INHERIT: "skip:append"
+          CIBW_SKIP: "*-manylinux_x86_64"
 
       - uses: actions/upload-artifact@v7
         with:
           name: cibw-wheels-main-${{ matrix.os }}-${{ strategy.job-index }}
           path: ./wheelhouse/*.whl
 
-  # It looks cibuildwheels did not clean build folder(CMake), and it results to Windows arm64 build failure(trying to reuse x86 build of .obj)
-  # So supply separated build job for Windows ARM64 build
-  # TODO: clean build folder using CIBW_BEFORE_ALL?
+  # cibuildwheel does not clean the CMake build folder, which used to make the
+  # Windows ARM64 cross-build reuse the x86 tree. Keep a dedicated job.
   build_wheels_win_arm64:
     name: Build ARM64 wheels on Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true  # Optional, use if you use setuptools_scm
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
-            CIBW_ARCHS_WINDOWS: "ARM64"
-            # cibuildwheel v4.0.0 made delvewheel the default repair command on
-            # Windows. This job cross-compiles ARM64 on an x64 runner, so
-            # delvewheel looks for an arm64 msvcp140.dll that does not exist
-            # here and aborts with:
-            #   FileNotFoundError: Unable to find library: msvcp140.dll
-            # The wheel does not need vendoring (v3.3.1 shipped these unmodified,
-            # and the AMD64 job still repairs normally), so clear the command
-            # for this job only.
-            CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
+          CIBW_ARCHS_WINDOWS: "ARM64"
+          # delvewheel looks for an arm64 msvcp140.dll that does not exist in a
+          # cross-compile environment. The extension links only the UCRT, so
+          # there is nothing to vendor.
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
 
       - uses: actions/upload-artifact@v7
         with:
@@ -173,48 +142,52 @@ jobs:
     name: Make SDist
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
-      with:
-        fetch-depth: 0  # Optional, use if you use setuptools_scm
-        fetch-tags: true  # Optional, use if you use setuptools_scm
+      - uses: actions/checkout@v7
 
-    - name: Build SDist
-      run: pipx run build --sdist
+      - name: Build SDist
+        run: pipx run build --sdist
 
-    - uses: actions/upload-artifact@v7
-      with:
-        name: cibw-sdist
-        path: dist/*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cibw-sdist
+          path: dist/*.tar.gz
+
+  build_from_sdist:
+    name: Build a wheel from the SDist
+    needs: [make_sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: cibw-sdist
+          path: dist
+
+      # Guards the sdist file list: a source file missing from MANIFEST.in
+      # would make this fail while the wheel build in the worktree succeeds.
+      - name: Build wheel from sdist
+        run: pip wheel --no-deps dist/*.tar.gz -w sdist-wheel
 
   upload_all:
-    needs: [build_wheels_quick, build_wheels_main, build_wheels_win_arm64, make_sdist]
+    needs:
+      [build_abi3, build_free_threaded, build_wheels_main, build_wheels_win_arm64, make_sdist]
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      # IMPORTANT: this permission is mandatory for trusted publishing
+      # Mandatory for trusted publishing (OIDC, no API token).
       id-token: write
-    # upload to PyPI on every tag starting with 'v'
-    # NOTE: Without github.event_name & githug.ref check, `upload_all` task is still triggered on 'main' branch push.
-    # (then get 'Branch "main" is not allowed to deploy to release due to environment protection rules.' error)
-    # So still do event_name and github.ref check.
-    # TODO: Make it work only using Github `environment` feature.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    # alternatively, to publish when a GitHub Release is created, use the following rule:
-    # if: github.event_name == 'push' && github.event.action == 'published'
     steps:
-    - uses: actions/download-artifact@v8
-      with:
-        pattern: cibw-*
-        path: dist
-        merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
 
-    - uses: pypa/gh-action-pypi-publish@release/v1
-      with:
-        # Use Trusted Publisher feature:
-        # https://docs.pypi.org/trusted-publishers/
-        #  so no use of PYPI_API_TOKEN
-        #password: ${{ secrets.PYPI_API_TOKEN }}
-        #
-        # Avoid race condition when using multiple CIs
-        skip-existing: true
-        verbose: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+          verbose: true

@@ -1,87 +1,159 @@
-# tinyobjloader, Wavefront .obj loader
+# tinyobjloader (Python)
 
-`tinyobjloader` is a python wrapper for C++ wavefront .obj loader.
-`tinyobjloader` is rather fast and feature rich than other pure python version of .obj loader.
+Lightweight Python bindings for [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader),
+built directly on the pure-C11 loader with the CPython C API.
 
-## Requirements
+* **Stable ABI**: one `cp311-abi3` wheel runs on CPython 3.11 and newer.
+* **Free-threaded**: dedicated `cp313t` / `cp314t` wheels run without the GIL
+  (the module declares `Py_MOD_GIL_NOT_USED`), and parsing releases the GIL.
+* **NumPy optional**: the extension returns zero-copy, read-only `memoryview`
+  objects; if numpy is importable they are wrapped in `numpy.ndarray` views.
+  NumPy is never needed to build or to load a mesh.
+* **float32 or float64**, selected per load.
+* Tessellation, subdivision tags, skeletons/skinning, MaterialX-in-MTL and a
+  canonical `.obj` writer ship in the same module.
 
-* python 3.6+
-
-## Install
-
-You can install `tinyobjloader` with pip.
-
+```bash
+python -m pip install tinyobjloader            # add [numpy] to pull numpy in
 ```
-$ pip install tinyobjloader
-```
 
-## Quick tutorial
+## Quick start
 
-```py
-import sys
-import tinyobjloader
+```python
+import tinyobjloader as tobj
 
-# Create reader.
-reader = tinyobjloader.ObjReader()
+scene = tobj.load_obj("model.obj")            # float32 by default
+print(scene.attrib.vertices.shape)            # (num_vertices, 3)
 
-filename = "cornellbox.obj"
-
-# Load .obj(and .mtl) using default configuration
-ret = reader.ParseFromFile(filename)
-
-if ret == False:
-    print("Warn:", reader.Warning())
-    pint("Err:", reader.Error())
-    print("Failed to load : ", filename)
-
-    sys.exit(-1)
-
-if reader.Warning():
-    print("Warn:", reader.Warning())
-
-attrib = reader.GetAttrib()
-print("attrib.vertices = ", len(attrib.vertices))
-print("attrib.normals = ", len(attrib.normals))
-print("attrib.texcoords = ", len(attrib.texcoords))
-
-materials = reader.GetMaterials()
-print("Num materials: ", len(materials))
-for m in materials:
-    print(m.name)
-    print(m.diffuse)
-
-shapes = reader.GetShapes()
-print("Num shapes: ", len(shapes))
-for shape in shapes:
+for shape in scene.shapes:
     print(shape.name)
-    print("num_indices = {}".format(len(shape.mesh.indices)))
+    print(shape.mesh.indices.shape)           # (num_corners, 3) int32
+    print(shape.mesh.num_face_vertices)       # uint32 per face
+    print(shape.mesh.material_ids)            # int32 per face, -1 = none
 
+for material in scene.materials:
+    print(material.name, material.diffuse, material.diffuse_texname)
+    print(material.texopt["diffuse"].texture_resolution)
+
+print(scene.warnings, scene.errors)
 ```
 
-## More detailed usage
+Loading from memory, with `.mtl` sidecars supplied in memory:
 
-Please take a look at `python/sample.py` file in tinyobjloader git repo.
-
-https://github.com/syoyo/tinyobjloader/blob/master/python/sample.py
-
-## How to build
-
-Using `cibuildwheel` is a recommended way to build a python module.
-See $tinyobjloader/azure-pipelines.yml for details.
-
-### Developer build
-
-Assume pip is installed.
-
+```python
+with open("model.obj", "rb") as f:
+    obj = f.read()
+mtl = {"model.mtl": open("model.mtl", "rb").read()}
+scene = tobj.load_obj_from_memory(obj, mtl=mtl)
 ```
-$ git clone https://github.com/tinyobjloader/tinyobjloader
-$ cd tinyobjloader
-$ python -m pip install .
+
+`mtl` accepts a single bytes-like blob, a mapping of `name -> bytes`, or a
+sequence of `(name, bytes)` pairs. Names are matched case-insensitively against
+the `mtllib` line's basename.
+
+## Numbers, arrays and lifetimes
+
+`precision=32` (default) or `precision=64` picks the loader's float or double
+family. Aliases (`"f4"`, `"f8"`, `"float64"`, ...) are accepted.
+
+Every array is a **read-only zero-copy view** of the loaded scene:
+
+* with numpy installed: a `numpy.ndarray` (`float32`/`float64`, `int32`,
+  `uint32`);
+* without numpy: a one- or two-dimensional `memoryview`.
+
+Views keep the loaded scene alive. `ObjScene.close()` only drops the scene's own
+reference, so arrays you are still holding remain valid. Arrays are read-only by
+design; copy them (e.g. `np.array(view)`) before mutating.
+
+## Loading options
+
+`load_obj` / `load_obj_from_memory` accept:
+
+| option | default | meaning |
+| --- | --- | --- |
+| `triangulate` | `True` | triangulate n-gons during the load |
+| `vertex_color` | `True` | store per-vertex RGB when present |
+| `vertex_color_fallback` | `True` | fill vertices without color as white |
+| `parse_freeform` | `False` | parse and retain `curv`/`surf`/... records |
+| `num_threads` | `0` | worker threads (only in multithreaded builds) |
+| `max_vertices`, `max_indices`, `max_faces`, `max_face_arity`, `max_materials`, `max_shapes`, `max_line_bytes`, `max_input_bytes` | `0` | hard caps; `0` selects the loader default |
+
+Errors raise `tinyobjloader.LoadError` with the loader's message; non-fatal
+issues land in `scene.warnings`.
+
+## Extensions
+
+### Tessellation
+
+`tobj.tessellate(points, normal=None, assume_convex=False, force_fan=False)`
+triangulates one polygon ring (concave, collinear, non-planar and
+self-intersecting input included). `points` is an `(n, 3)` float array or a
+sequence of triples. The result is a `TessResult` with ring-local indices:
+
+```python
+result = tobj.tessellate([(0,0,0), (1,0,0), (1,1,0), (0,1,0)])
+result.indices        # (num_triangles, 3) uint32
+result.status         # "ok" / "degenerate_besteffort" / "invalid" / "oom"
+result.num_triangles
 ```
+
+### Subdivision tags
+
+```python
+scene = tobj.load_obj("quad.obj", triangulate=False)   # tags need raw faces
+info = tobj.parse_subd(scene.shapes[0])
+info.ok, info.errors, info.scheme, info.creases, info.corners, info.holes
+info.canonical        # bytes, canonical `t` lines
+```
+
+### Skeletons / skinning
+
+```python
+info = tobj.parse_skel(scene)
+info.joints[0].name, info.joints[0].parent, info.joints[0].bind
+scene.attrib.skin_weights[0]        # (vertex_id, {joint_id: weight})
+scene.attrib.skin_weights.max_joint_id
+scene.attrib.skel_lines
+```
+
+### MaterialX-in-MTL
+
+```python
+doc = tobj.parse_mtlx(open("model.mtl").read())
+doc.materials[0].nodes, doc.materials[0].inputs, doc.materials[0].conns
+xml = tobj.mtlx_render(open("model.mtl").read(), fmt="xml")   # or "mtl", "dump"
+```
+
+### Writing `.obj`
+
+```python
+text = tobj.write_obj(scene)     # bytes, canonical Wavefront .obj
+```
+
+Only mesh topology is written (`v`, `vt`, `vn`, `g`, `usemtl`, `s`, `f`, plus
+per-shape `t` lines); `.mtl` files, polylines and free-form geometry are not.
+
+## Free-threaded Python
+
+On `cp313t`/`cp314t` the module opts out of the GIL, and the parse itself
+releases it on regular builds too, so loading from several threads scales. All
+state lives in the returned scene object; the module keeps no globals.
+
+## Building
+
+Wheels are produced from the repository root:
+
+```bash
+python -m build --wheel
+# or: cibuildwheel --only cp311-manylinux_x86_64 .
+cd tests/python && uv run --project . pytest -q
+```
+
+The extension compiles `tiny_obj_c.c`, `tobj_tess.c`, `tobj_subd.c`,
+`tobj_skel.c`, `tobj_mtlx.c` and `tobj_write.c`; there is no C++ or pybind11
+dependency.
 
 ## License
 
-MIT(tinyobjloader) and ISC(mapbox earcut) license.
-
-## TODO
- * [ ] Writer saver
+MIT (loader) and ISC (bundled tessellation-derived code). See `LICENSE`.
