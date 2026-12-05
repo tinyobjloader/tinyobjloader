@@ -57,11 +57,13 @@ Use the PEP 440 spelling (`2.0.0rc16`, not `2.0.0-rc.16`).
    Publishing (OIDC; no API token is stored anywhere). Nothing asks for
    approval: once the tag is pushed and CI is green, the release is public.
 
-6. Verify: `pip install --pre tinyobjloader==<version>` in a fresh venv.
+6. Verify in a fresh venv: `pip install tinyobjloader==<version>` (add `--pre`
+   for a prerelease), then `python -c "import tinyobjloader as t; print(t.__version__)"`.
+   For a final release also check that plain `pip install tinyobjloader` picks it.
 
 Prerelease versions (`rc`, `b`, `a`) are only installed with `pip install --pre`
-or an exact pin. PyPI's latest *stable* release is still `0.1`, so plain
-`pip install tinyobjloader` resolves to that until a final 2.0.0 is published.
+or an exact pin; plain `pip install tinyobjloader` resolves to the newest final
+release. Before 2.0.0 that was the unrelated `0.1`.
 
 ### Tags that do not match `pyproject.toml`
 

@@ -14,11 +14,8 @@ built directly on the pure-C11 loader with the CPython C API.
   canonical `.obj` writer ship in the same module.
 
 ```bash
-python -m pip install --pre tinyobjloader      # add [numpy] to pull numpy in
+python -m pip install tinyobjloader            # add [numpy] to pull numpy in
 ```
-
-2.0 is still a release candidate, so `--pre` (or an exact version pin) is
-needed; without it pip picks the last stable release, the unrelated `0.1`.
 
 ## Quick start
 
@@ -133,7 +130,7 @@ design; copy them (e.g. `np.array(view)`) before mutating.
 | `num_threads` | `None` | `None` uses the default (see Performance); `0` is the single-threaded verified core, `-1` all cores, `N` N threads |
 | `limits` | `None` | a `tobj.Limits(max_vertices=..., max_input_bytes=..., ...)`; `0` fields keep the loader default |
 
-`load_obj` / `load_obj_from_memory` (the 2.0 release candidates' names) still
+`load_obj` / `load_obj_from_memory` (names from the 2.0.0 release candidates) still
 work, emit a `DeprecationWarning`, and accept the old option names.
 
 Errors raise `tinyobjloader.LoadError` with the loader's message; file loads

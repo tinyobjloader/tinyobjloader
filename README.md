@@ -23,7 +23,7 @@ illumination) renderer ;-)
 Version notice
 --------------
 
-We recommend using the `release` (main) branch. It contains the v2.0 release candidate. Most features are now nearly robust and stable.
+We recommend using the `release` (main) branch. It contains the v2.0.0 release.
 
 ## What's new
 
@@ -512,11 +512,8 @@ produces the tarball. Release procedure: [doc/releasing.md](doc/releasing.md#npm
 ## Python binding
 
 ```
-$ python -m pip install --pre tinyobjloader
+$ python -m pip install tinyobjloader
 ```
-
-(`--pre` is needed while 2.0 is a release candidate; otherwise pip installs the
-old `0.1` release.)
 
 The binding wraps the pure-C11 loader with the CPython C API. It targets the
 stable ABI (Python 3.11+), ships free-threaded (`cp314t`) wheels, and
