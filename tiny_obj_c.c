@@ -138,6 +138,13 @@ static void *tobj_libc_calloc(void *ud, size_t count, size_t size,
   (void)align; /* calloc already returns max_align_t-aligned storage */
   return calloc(count ? count : 1, size ? size : 1);
 }
+static void *tobj_libc_realloc(void *ud, void *ptr, size_t old_size,
+                               size_t new_size, size_t align) {
+  (void)ud;
+  (void)old_size;
+  (void)align; /* realloc keeps malloc's alignment */
+  return realloc(ptr, new_size ? new_size : 1);
+}
 static void tobj_libc_free(void *ud, void *ptr, size_t size) {
   (void)ud;
   (void)size;
@@ -147,7 +154,7 @@ tobj_allocator tobj_default_allocator(void) {
   tobj_allocator a;
   a.alloc = tobj_libc_alloc;
   a.calloc = tobj_libc_calloc;
-  a.realloc = NULL;
+  a.realloc = tobj_libc_realloc;
   a.free = tobj_libc_free;
   a.max_alloc_size = 0;
   a.user_data = NULL;
