@@ -17,7 +17,9 @@ and a change usually belongs in one of them, not all.
   MaterialX-in-MTL, subdivision tags, skeletons/skinning and canonical `.obj`
   writing.
 - `web/` — WebAssembly build of the C11 loader + the `tinyobj` npm package.
-- `python/` — CPython binding (`tinyobjloader` on PyPI).
+- `python/` — CPython binding (`tinyobjloader` on PyPI): a C11 extension
+  (`python/src/tobj_python.c` + two per-precision `.inc` files) plus the
+  numpy-optional `python/tinyobjloader/` package. No pybind11, no C++.
 - `formal/` — Lean 4 models that are the normative spec for the `C` sidecars.
 
 No exceptions/exotic runtime requirements in the C layer; no libc in the core
@@ -41,9 +43,10 @@ examples/                    Standalone example apps (separate builds)
 experimental/stream/         Streaming OBJ parser; USED by tests/ and fuzzers
 formal/                      Lean 4 specs + proofs (Obj, Mtlx, Subd, Skel, Tess)
 web/                         WASM build + npm package (package root)
-python/                      CPython binding (setuptools + CMake)
+python/                      CPython C-API binding (setuptools; abi3 + free-threaded)
 blender/                     Blender add-on (skeletons, OpenSubdiv)
-doc/                         Docs; doc/site/ is generated MkDocs output
+doc/                         ci.md (workflows), releasing.md (PyPI/npm release
+                             procedure); doc/site/ is generated MkDocs output
 lib/tess/                    Standalone C11 tessellation sub-project
 mapbox/, deps/               Vendored third-party (earcut, cpplint)
 sandbox/                     Scratch prototypes
@@ -108,8 +111,9 @@ a prerelease under the default `latest` tag.
 ## Testing
 
 See `tests/README.md`. The CI gate is `.github/workflows/unit.yml`
-(`cd tests && make check`), plus `tess.yml` for the tessellation sub-project and
-`wasm-package.yml` for `web/`.
+(`cd tests && make check`), plus `tess.yml` for the tessellation sub-project,
+`python.yml` for the Python wheels and `wasm-package.yml` for `web/`. What each
+workflow runs, and how to reproduce it locally, is in `doc/ci.md`.
 
 ### Pre-merge checklist
 
@@ -152,37 +156,27 @@ Default branch for PRs: `release`.
 
 ## Release / Versioning
 
-Two independent release trains. They have separate version sources and separate
-tag namespaces; do not mix them.
+Two independent release trains with separate version sources and separate tag
+namespaces; do not mix them. **Read `doc/releasing.md` before bumping a version
+or creating a release tag**; npm specifics (trusted publishing, staged
+approval, dist-tags) are in `web/PUBLISHING.md`.
 
 | | C++ / PyPI | npm (`web/`) |
 | --- | --- | --- |
-| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / setuptools_scm | `web/package.json` |
-| Tag pattern | `v*` (e.g. `v3.1.0`) | `npm-v*` (e.g. `npm-v2.0.0-rc.13`) |
+| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / `pyproject.toml` (PyPI, PEP 440: `2.0.0rc16`) | `web/package.json` |
+| Tag pattern | `v*`; for PyPI exactly `v` + the `pyproject.toml` version | `npm-v*` + the `web/package.json` version |
 | Workflow | `unit.yml`, `python.yml` | `npm-publish.yml` |
+| Approval gate | **none**: a matching `v*` tag publishes to PyPI as soon as CI passes | maintainer 2FA approval of the staged package |
 
-The npm workflow listens on `npm-v*` only, on purpose: the repo already has many
-`v*` tags whose versions do not track the npm package, so a `v*`-triggered npm
-release would fire on every C++/PyPI release and fail its version check.
+Rules for agents:
 
-Full procedure for both trains is in the **Developer guide** section of
-`README.md`, and the npm specifics (trusted publishing, staged approval,
-dist-tags) in `web/PUBLISHING.md`. Read those before bumping a version or
-pushing a release tag.
-
-Tagging an npm release, in short:
-
-```bash
-# web/package.json is the source of truth; the tag must match it exactly.
-version=$(node -p "require('./web/package.json').version")
-git tag -a "npm-v$version" -m "tinyobj npm $version"
-git push origin "npm-v$version"    # NOT --tags: that would fire the v* train
-```
-
-The workflow stages the package via npm Trusted Publishing (OIDC) and a
-maintainer approves it with 2FA (`npm stage approve <id>`). Nothing is public
-until that approval. Dist-tags are derived from the version: a prerelease goes
-to `next`, a stable release to `latest`.
+* Creating or pushing any release tag (`v*`, `npm-v*`) needs its own explicit
+  approval from the user, on top of the push policy below. A `v*` tag that
+  matches `pyproject.toml` is an irreversible PyPI release.
+* Push a single tag by name (`git push origin "v$version"`), never
+  `git push --tags`, which can start both trains.
+* PyPI and npm never accept a version number twice; check the registry before
+  bumping (commands in `doc/releasing.md`).
 
 ## Git Push Policy (mandatory pre-push checklist)
 

@@ -30,6 +30,17 @@
     (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)))
 #include <immintrin.h>
 #define TOBJ_SIMD_X86 1
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+/* mask is never 0 at the call sites */
+static unsigned tobj_ctz32(unsigned mask) {
+  unsigned long idx;
+  _BitScanForward(&idx, mask);
+  return (unsigned)idx;
+}
+#else
+#define tobj_ctz32(mask) ((unsigned)__builtin_ctz(mask))
+#endif
 #elif defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
 #define TOBJ_SIMD_NEON 1
@@ -608,7 +619,7 @@ static size_t tobj_next_eol(const uint8_t *b, size_t i, size_t len) {
     __m256i m = _mm256_or_si256(_mm256_cmpeq_epi8(v, nl),
                                 _mm256_cmpeq_epi8(v, cr));
     unsigned mask = (unsigned)_mm256_movemask_epi8(m);
-    if (mask) return i + (size_t)__builtin_ctz(mask);
+    if (mask) return i + (size_t)tobj_ctz32(mask);
   }
 #elif defined(TOBJ_SIMD_X86) && (defined(__SSE2__) || defined(_MSC_VER))
   const __m128i nl = _mm_set1_epi8('\n');
@@ -617,7 +628,7 @@ static size_t tobj_next_eol(const uint8_t *b, size_t i, size_t len) {
     __m128i v = _mm_loadu_si128((const __m128i *)(b + i));
     __m128i m = _mm_or_si128(_mm_cmpeq_epi8(v, nl), _mm_cmpeq_epi8(v, cr));
     unsigned mask = (unsigned)_mm_movemask_epi8(m);
-    if (mask) return i + (size_t)__builtin_ctz(mask);
+    if (mask) return i + (size_t)tobj_ctz32(mask);
   }
 #elif defined(TOBJ_SIMD_NEON)
   const uint8x16_t nl = vdupq_n_u8('\n');
@@ -828,21 +839,118 @@ static tobj_caps tobj_resolve_caps(const tobj_load_config *cfg) {
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 typedef struct tobj_file_buf {
   const uint8_t *data;
   size_t len;
-  int mode; /* 0 = allocator buffer, 1 = mmap */
+  size_t cap; /* allocated bytes (mode 0) */
+  int mode;   /* 0 = allocator buffer, 1 = mmap, 2 = Win32 mapped view */
   tobj_allocator alloc;
 } tobj_file_buf;
+
+#if defined(_WIN32)
+/* Paths are UTF-8 (what Python passes on Windows); fall back to the ANSI code
+ * page for byte strings that are not valid UTF-8. Win32 APIs give 64-bit
+ * sizes, so files over 2 GB work, unlike ftell() whose long is 32-bit. */
+static tobj_result tobj_win_file_open(tobj_file_buf *fb, const char *path,
+                                      const tobj_allocator *a, size_t max_len) {
+  HANDLE h = INVALID_HANDLE_VALUE;
+  int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+  if (n > 0) {
+    wchar_t *w = (wchar_t *)tobj_alloc(a, (size_t)n * sizeof(wchar_t), 16);
+    if (!w) return TOBJ_ERR_ALLOC;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, w, n) > 0)
+      h = CreateFileW(w, GENERIC_READ,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    tobj_free(a, w, (size_t)n * sizeof(wchar_t));
+  } else {
+    h = CreateFileA(path, GENERIC_READ,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+  }
+  if (h == INVALID_HANDLE_VALUE) return TOBJ_ERR_IO;
+
+  LARGE_INTEGER size;
+  if (!GetFileSizeEx(h, &size) || size.QuadPart < 0) {
+    CloseHandle(h);
+    return TOBJ_ERR_IO;
+  }
+  if ((unsigned long long)size.QuadPart > (unsigned long long)max_len ||
+      (unsigned long long)size.QuadPart > (unsigned long long)(size_t)-1) {
+    CloseHandle(h);
+    return TOBJ_ERR_LIMIT_EXCEEDED;
+  }
+  size_t sz = (size_t)size.QuadPart;
+  if (sz == 0) {
+    CloseHandle(h);
+    fb->data = (const uint8_t *)"";
+    return TOBJ_OK;
+  }
+
+#if defined(TOBJ_ENABLE_MMAP)
+  {
+    HANDLE m = CreateFileMappingW(h, NULL, PAGE_READONLY, 0, 0, NULL);
+    if (m) {
+      void *p = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
+      CloseHandle(m); /* the view keeps the mapping alive */
+      if (p) {
+        CloseHandle(h);
+        fb->data = (const uint8_t *)p;
+        fb->len = sz;
+        fb->mode = 2;
+        return TOBJ_OK;
+      }
+    }
+    /* fall back to reading */
+  }
+#endif
+
+  uint8_t *buf = (uint8_t *)tobj_alloc(a, sz, 16);
+  if (!buf) {
+    CloseHandle(h);
+    return TOBJ_ERR_ALLOC;
+  }
+  size_t got = 0;
+  while (got < sz) {
+    size_t want = sz - got;
+    DWORD chunk = want > (size_t)(1u << 30) ? (DWORD)(1u << 30) : (DWORD)want;
+    DWORD rd = 0;
+    if (!ReadFile(h, buf + got, chunk, &rd, NULL)) {
+      CloseHandle(h);
+      tobj_free(a, buf, sz);
+      return TOBJ_ERR_IO;
+    }
+    if (rd == 0) break;
+    got += rd;
+  }
+  CloseHandle(h);
+  fb->data = buf;
+  fb->len = got;
+  fb->cap = sz;
+  fb->mode = 0;
+  return TOBJ_OK;
+}
+#endif
 
 static tobj_result tobj_file_open(tobj_file_buf *fb, const char *path,
                                   const tobj_allocator *a,
                                   size_t max_len) {
   fb->data = NULL;
   fb->len = 0;
+  fb->cap = 0;
   fb->mode = 0;
   fb->alloc = *a;
+
+#if defined(_WIN32)
+  return tobj_win_file_open(fb, path, a, max_len);
+#else
 
 #if defined(TOBJ_ENABLE_MMAP) && !defined(_WIN32)
   {
@@ -907,9 +1015,11 @@ static tobj_result tobj_file_open(tobj_file_buf *fb, const char *path,
     fclose(f);
     fb->data = buf;
     fb->len = rd;
+    fb->cap = (size_t)sz ? (size_t)sz : 1;
     fb->mode = 0;
     return TOBJ_OK;
   }
+#endif
 }
 
 static void tobj_file_close(tobj_file_buf *fb) {
@@ -921,7 +1031,14 @@ static void tobj_file_close(tobj_file_buf *fb) {
     return;
   }
 #endif
-  if (fb->mode == 0 && fb->len) tobj_free(&fb->alloc, (void *)fb->data, fb->len);
+#if defined(_WIN32)
+  if (fb->mode == 2) {
+    UnmapViewOfFile(fb->data);
+    fb->data = NULL;
+    return;
+  }
+#endif
+  if (fb->mode == 0 && fb->cap) tobj_free(&fb->alloc, (void *)fb->data, fb->cap);
   fb->data = NULL;
 }
 
