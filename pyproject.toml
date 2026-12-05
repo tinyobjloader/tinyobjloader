@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tinyobjloader"
-version = "2.0.0"
+version = "2.0.1"
 description = "Tiny but powerful Wavefront OBJ loader (C11 core, numpy optional)"
 readme = { file = "python/README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
