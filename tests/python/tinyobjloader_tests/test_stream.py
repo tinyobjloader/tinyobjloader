@@ -44,9 +44,9 @@ def test_iter_load_matches_load(chunk_bytes):
     assert np.array_equal(vertices, tobj.loads(RELATIVE).attrib.vertices)
     assert np.array_equal(triangles, merged.triangles())
     names = chunks[-1].material_names
-    assert names == ["red", "blue"]
+    assert names == ("red", "blue")
     assert [names[m] for m in material_ids] == ["red", "red", "blue", "red"]
-    assert chunks[-1].group_names == ["first", "second"]
+    assert chunks[-1].group_names == ("first", "second")
     assert sum(c.byte_length for c in chunks) == len(RELATIVE)
 
 
@@ -123,3 +123,51 @@ def test_write_obj_to_path(tmp_path):
     out = tmp_path / "out.obj"
     assert tobj.write_obj(scene, out) is None
     assert out.read_bytes() == tobj.write_obj(scene)
+
+
+@pytest.mark.parametrize("eol", [b"\n", b"\r\n", b"\r"])
+@pytest.mark.parametrize("chunk_bytes", [1, 2, 5, 13])
+def test_iter_load_line_endings(eol, chunk_bytes):
+    data = RELATIVE.replace(b"\n", eol)
+    chunks = list(tobj.iter_load(io.BytesIO(data), chunk_bytes=chunk_bytes))
+    vertices, triangles, material_ids = gather(chunks)
+    reference = tobj.loads(RELATIVE)
+    assert np.array_equal(vertices, reference.attrib.vertices)
+    assert np.array_equal(triangles, reference.merged().triangles())
+    assert sum(c.byte_length for c in chunks) == len(data)
+    # windows stay bounded instead of accumulating the whole file
+    assert len(chunks) > 1
+
+
+def test_iter_load_rejects_text_files():
+    with pytest.raises(TypeError, match="binary"):
+        list(tobj.iter_load(io.StringIO(RELATIVE.decode())))
+
+
+def test_iter_load_names_are_per_chunk_snapshots():
+    chunks = list(tobj.iter_load(io.BytesIO(RELATIVE), chunk_bytes=1))
+    assert chunks[0].material_names == ()
+    assert chunks[-1].material_names == ("red", "blue")
+
+
+def test_stream_state_refuses_use_after_failure():
+    from tinyobjloader import _core
+
+    state = _core.stream_new_f()
+    with pytest.raises(tobj.LoadError):
+        _core.stream_feed_f(state, b"usemtl a\nf 1 2 3 x" + b"9" * (1 << 25) + b"\n")
+    with pytest.raises(RuntimeError, match="unusable"):
+        _core.stream_feed_f(state, b"v 0 0 0\n")
+
+
+def test_buffers_do_not_leak_type_references():
+    import gc
+    import sys
+
+    from tinyobjloader import _core
+
+    before = sys.getrefcount(_core._Buffer)
+    for _ in range(200):
+        tobj.loads(RELATIVE).merged()
+    gc.collect()
+    assert sys.getrefcount(_core._Buffer) - before < 10

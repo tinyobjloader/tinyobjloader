@@ -79,6 +79,27 @@ fan-triangulated (the full loader's robust tessellator needs every vertex in
 memory), and lines, points, materials, tags and skinning are only available
 from `load`.
 
+## Migrating from the pybind11 binding (2.0.0rc13 and earlier)
+
+Releases up to `2.0.0rc13` shipped a pybind11 binding modelled on the C++
+`ObjReader`. That API is gone; there is no compatibility shim.
+
+| pybind11 binding | this package |
+| --- | --- |
+| `reader = tinyobjloader.ObjReader()`; `reader.ParseFromFile(path, config)` | `scene = tobj.load(path, ...)` |
+| `reader.ParseFromString(obj_text, mtl_text)` | `tobj.loads(obj_text, mtl=mtl_text)` |
+| `ObjReaderConfig().triangulate` / `.vertex_color` | `triangulate=` / `vertex_colors=` keywords |
+| `ObjReaderConfig().mtl_search_path` | not needed: `.mtl` files resolve next to the `.obj`; pass `mtl=` to `loads` for in-memory sidecars |
+| `reader.Valid()`, `reader.Error()`, `reader.Warning()` | failures raise `tobj.LoadError`; warnings in `scene.warnings` |
+| `reader.GetAttrib()`, `GetShapes()`, `GetMaterials()` | `scene.attrib`, `scene.shapes`, `scene.materials` |
+| `attrib.numpy_vertices()` (flat) | `scene.attrib.vertices` (`(N, 3)`, already a numpy view) |
+| `mesh.numpy_indices()` (flat `v, vn, vt` triples) | `mesh.indices` (`(N, 3)` columns `v, vn, vt`), or `mesh.vertex_indices` |
+| `mesh.indices[i].vertex_index` (`index_t` objects) | `mesh.indices[i, 0]` |
+| `material.GetCustomParameter(key)` | `material.unknown_params[key]` |
+
+Note the column order of `mesh.indices`: vertex, **normal**, texcoord, the
+same as the C `tobj_index` struct.
+
 ## Numbers, arrays and lifetimes
 
 `precision=32` (default) or `precision=64` picks the loader's float or double

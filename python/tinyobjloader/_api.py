@@ -498,7 +498,7 @@ class ObjChunk:
     defined it. Face indices are global (absolute, 0-based), so they may
     refer to vertices from earlier windows. ``material_ids`` and
     ``group_ids`` index :attr:`material_names` / :attr:`group_names`
-    (``-1`` = none), which grow as the stream proceeds. ``colors`` is
+    (``-1`` = none): the names seen up to and including this window. ``colors`` is
     parallel to ``vertices`` when any vertex of this window has a color and
     empty otherwise (every vertex of the window is then white).
     """
@@ -516,8 +516,8 @@ class ObjChunk:
     texcoord_offset: int
     byte_offset: int
     byte_length: int
-    material_names: list[str]
-    group_names: list[str]
+    material_names: tuple[str, ...]
+    group_names: tuple[str, ...]
 
     @property
     def num_faces(self) -> int:
@@ -789,6 +789,10 @@ def _open_binary(source) -> tuple[BinaryIO, bool]:
     return open(source, "rb", buffering=0), True
 
 
+def _last_eol(buf: bytearray, start: int, end: int) -> int:
+    return max(buf.rfind(b"\n", start, end), buf.rfind(b"\r", start, end))
+
+
 def iter_load(
     source,
     *,
@@ -832,28 +836,38 @@ def iter_load(
             texcoord_offset=raw["texcoord_offset"],
             byte_offset=offset,
             byte_length=len(window),
-            material_names=material_names,
-            group_names=group_names,
+            material_names=tuple(material_names),
+            group_names=tuple(group_names),
         )
 
     try:
-        tail = b""
+        pending = bytearray()
         offset = 0
         while True:
             block = handle.read(chunk_bytes)
+            if not isinstance(block, (bytes, bytearray, memoryview)):
+                raise TypeError(
+                    "iter_load needs a binary file object (open the file with 'rb')"
+                )
             if not block:
-                if tail:
-                    yield emit(tail, offset)
+                if pending:
+                    yield emit(bytes(pending), offset)
                 return
-            buf = tail + block if tail else block
-            cut = buf.rfind(b"\n")
+            # Cut after the last line terminator. Only the new block (plus a
+            # held-back CR) can hold one, so long lines are not quadratic.
+            start = max(len(pending) - 1, 0)
+            pending += block
+            cut = _last_eol(pending, start, len(pending))
+            # A trailing CR may be the first half of a CRLF split across reads:
+            # keep it for the next window and cut at the terminator before it.
+            if cut == len(pending) - 1 and pending[cut] == 0x0D:
+                cut = _last_eol(pending, 0, cut)
             if cut < 0:
-                tail = buf
                 continue
-            window = memoryview(buf)[: cut + 1]
+            window = bytes(pending[: cut + 1])
+            del pending[: cut + 1]
             yield emit(window, offset)
-            offset += cut + 1
-            tail = buf[cut + 1 :]
+            offset += len(window)
     finally:
         if owned:
             handle.close()
