@@ -498,7 +498,9 @@ class ObjChunk:
     defined it. Face indices are global (absolute, 0-based), so they may
     refer to vertices from earlier windows. ``material_ids`` and
     ``group_ids`` index :attr:`material_names` / :attr:`group_names`
-    (``-1`` = none), which grow as the stream proceeds.
+    (``-1`` = none), which grow as the stream proceeds. ``colors`` is
+    parallel to ``vertices`` when any vertex of this window has a color and
+    empty otherwise (every vertex of the window is then white).
     """
 
     vertices: Array

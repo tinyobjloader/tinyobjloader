@@ -81,3 +81,26 @@ def test_iter_load_and_merged_without_numpy():
     merged = tobj.loads(data).merged()
     assert merged.triangles() == [(0, 1, 2), (0, 2, 3)]
     assert list(merged.shape_face_offsets) == [0, 2]
+
+
+def test_iter_load_edge_cases_without_numpy():
+    import io
+
+    data = b"v 0 0 0\nv 1 0 0 1 0 0\nv 1 1 0\nf 1 2 3\n"
+    chunks = list(tobj.iter_load(io.BytesIO(data), chunk_bytes=8, precision=64))
+    assert all(c.vertices.format == "d" for c in chunks)
+    colored = [c for c in chunks if len(c.colors)]
+    assert [c.colors.tolist() for c in colored] == [[[1.0, 0.0, 0.0]]]
+    assert list(tobj.iter_load(io.BytesIO(b""))) == []
+    # The unterminated last line arrives as its own final chunk.
+    parts = list(tobj.iter_load(io.BytesIO(b"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4"),
+                                triangulate=False))
+    assert [n for c in parts for n in c.num_face_vertices.tolist()] == [4]
+    assert sum(len(c.vertices) for c in parts) == 4
+    try:
+        tobj.loads(data).merged().split_by_material()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("split_by_material should need numpy")
+    assert tobj.loads(b"").merged().triangles() == []
