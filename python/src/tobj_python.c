@@ -493,6 +493,7 @@ static const tobj_tess_allocator tobj_py_tess_allocator = {
 #define TOBJ_PY_FMT "f"
 #define TOBJ_PY_CAPSULE "tinyobjloader.scene_f"
 #include "tobj_py_load.inc"
+#include "tobj_py_stream.inc"
 #include "tobj_py_ext.inc"
 #undef TOBJ_REAL
 #undef TOBJ_SUF
@@ -504,6 +505,7 @@ static const tobj_tess_allocator tobj_py_tess_allocator = {
 #define TOBJ_PY_FMT "d"
 #define TOBJ_PY_CAPSULE "tinyobjloader.scene_d"
 #include "tobj_py_load.inc"
+#include "tobj_py_stream.inc"
 #include "tobj_py_ext.inc"
 #undef TOBJ_REAL
 #undef TOBJ_SUF
@@ -1100,6 +1102,14 @@ static PyObject *tobj_py_mtlx_render(PyObject *module, PyObject *args,
 /* ------------------------------------------------------------------------- */
 
 static PyMethodDef tobj_py_methods[] = {
+    {"shape_f", shape_f, METH_VARARGS, "Build one shape dict (lazy)."},
+    {"material_f", material_f, METH_VARARGS, "Build one material dict (lazy)."},
+    {"merged_f", merged_f, METH_VARARGS,
+     "Concatenate every shape's faces into contiguous arrays."},
+    {"stream_new_f", (PyCFunction)(void (*)(void))stream_new_f,
+     METH_VARARGS | METH_KEYWORDS, "Create a chunked-parse state."},
+    {"stream_feed_f", stream_feed_f, METH_VARARGS,
+     "Parse one newline-aligned window into zero-copy arrays."},
     {"load_from_memory_f", (PyCFunction)(void (*)(void))load_from_memory_f,
      METH_VARARGS | METH_KEYWORDS, "Load an .obj buffer into a raw scene dict (float32)."},
     {"load_from_file_f", (PyCFunction)(void (*)(void))load_from_file_f,
@@ -1111,6 +1121,14 @@ static PyMethodDef tobj_py_methods[] = {
     {"write_obj_f", (PyCFunction)(void (*)(void))write_obj_f, METH_VARARGS,
      "Write a loaded scene as canonical .obj text (float32)."},
 
+    {"shape_d", shape_d, METH_VARARGS, "Build one shape dict (lazy)."},
+    {"material_d", material_d, METH_VARARGS, "Build one material dict (lazy)."},
+    {"merged_d", merged_d, METH_VARARGS,
+     "Concatenate every shape's faces into contiguous arrays."},
+    {"stream_new_d", (PyCFunction)(void (*)(void))stream_new_d,
+     METH_VARARGS | METH_KEYWORDS, "Create a chunked-parse state."},
+    {"stream_feed_d", stream_feed_d, METH_VARARGS,
+     "Parse one newline-aligned window into zero-copy arrays."},
     {"load_from_memory_d", (PyCFunction)(void (*)(void))load_from_memory_d,
      METH_VARARGS | METH_KEYWORDS, "Load an .obj buffer into a raw scene dict (float64)."},
     {"load_from_file_d", (PyCFunction)(void (*)(void))load_from_file_d,

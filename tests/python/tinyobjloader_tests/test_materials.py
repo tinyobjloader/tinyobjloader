@@ -39,7 +39,7 @@ mtlx_input shader.base_color color3 @tex
 
 @pytest.fixture()
 def painted():
-    scene = tobj.load_obj_from_memory(MTL_OBJ, mtl=MTL)
+    scene = tobj.loads(MTL_OBJ, mtl=MTL)
     (material,) = scene.materials
     return material
 
@@ -94,7 +94,7 @@ def test_parse_mtl_file():
 
 
 def test_cornell_box_materials():
-    scene = tobj.load_obj(str(MODELS / "cornell_box.obj"))
+    scene = tobj.load(str(MODELS / "cornell_box.obj"))
     names = {m.name for m in scene.materials}
     assert {"white", "red", "green", "blue"}.issubset(names)
     red = next(m for m in scene.materials if m.name == "red")
@@ -102,7 +102,7 @@ def test_cornell_box_materials():
 
 
 def test_material_ids_are_face_aligned():
-    scene = tobj.load_obj(str(MODELS / "cornell_box.obj"))
+    scene = tobj.load(str(MODELS / "cornell_box.obj"))
     for shape in scene.shapes:
         for material_id in shape.mesh.material_ids:
             assert -1 <= int(material_id) < len(scene.materials)

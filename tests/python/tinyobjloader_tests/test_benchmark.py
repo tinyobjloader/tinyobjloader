@@ -47,7 +47,7 @@ def test_benchmark_grid(tmp_path):
     expected_triangles = 2 * (RESOLUTION - 1) ** 2
     print(f"\nfixture: {path} ({path.stat().st_size / 1e6:.1f} MB)")
 
-    scene = _timed("load_obj", lambda: tobj.load_obj(str(path)))
+    scene = _timed("load_obj", lambda: tobj.load(str(path)))
     shape = scene.shapes[0]
     assert len(scene.attrib.vertices) == expected_vertices
     assert shape.mesh.num_faces == expected_triangles
@@ -63,8 +63,8 @@ def test_benchmark_grid(tmp_path):
         _timed("corner access", lambda: sum(indices[i] for i in range(0, len(indices), 3)))
 
     threaded = _timed(
-        "load_obj (num_threads=-1)",
-        lambda: tobj.load_obj(str(path), num_threads=-1),
+        "load (num_threads=-1)",
+        lambda: tobj.load(str(path), num_threads=-1),
     )
     assert len(threaded.attrib.vertices) == expected_vertices
     assert threaded.shapes[0].mesh.num_faces == expected_triangles

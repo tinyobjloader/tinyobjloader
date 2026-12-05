@@ -471,7 +471,8 @@ tobj_diag_free(&diag, NULL);
 
 Use the `_d` variants for double precision, `tobj_load_obj_from_memory_f` for
 the freestanding / in-memory path, `tobj_load_obj_from_io_f` for custom byte
-input, and `tobj_load_obj_with_callbacks_f` for parse-event callbacks. Build
+input, and `tobj_load_obj_with_callbacks_f` for parse-event callbacks
+(`tobj_load_obj_with_callbacks_ex_f` resumes across newline-aligned chunks). Build
 with CMake (`-DTINYOBJLOADER_BUILD_C_LIBRARY=ON`, the default; options
 `TINYOBJLOADER_C_ENABLE_FILE_IO` / `MMAP` / `SIMD` / `MULTITHREADING`) or simply
 compile `tiny_obj_c.c` and `tobj_tess.c`. C tests live under `tests/`
@@ -520,7 +521,7 @@ unless numpy is installed, in which case they are `numpy.ndarray` views.
 ```python
 import tinyobjloader as tobj
 
-scene = tobj.load_obj("model.obj")           # precision=64 for float64
+scene = tobj.load("model.obj")               # precision=64 for float64
 print(scene.attrib.vertices.shape)           # (N, 3)
 
 for shape in scene.shapes:

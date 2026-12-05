@@ -22,10 +22,14 @@ python -m pip install tinyobjloader            # add [numpy] to pull numpy in
 ```python
 import tinyobjloader as tobj
 
-scene = tobj.load_obj("model.obj")            # float32 by default
+scene = tobj.load("model.obj")                # float32 by default
 print(scene.attrib.vertices.shape)            # (num_vertices, 3)
 
-for shape in scene.shapes:
+mesh = scene.merged()                         # every shape's faces, one copy
+print(mesh.triangles().shape)                 # (num_triangles, 3) vertex ids
+print(mesh.shape_face_offsets)                # faces of shape i: [o[i], o[i+1])
+
+for shape in scene.shapes:                    # built lazily on first access
     print(shape.name)
     print(shape.mesh.indices.shape)           # (num_corners, 3) int32
     print(shape.mesh.num_face_vertices)       # uint32 per face
@@ -44,7 +48,7 @@ Loading from memory, with `.mtl` sidecars supplied in memory:
 with open("model.obj", "rb") as f:
     obj = f.read()
 mtl = {"model.mtl": open("model.mtl", "rb").read()}
-scene = tobj.load_obj_from_memory(obj, mtl=mtl)
+scene = tobj.loads(obj, mtl=mtl)            # bytes-like (no copy) or str
 
 materials = tobj.parse_mtl("model.mtl")      # a path-like object is accepted
 ```
@@ -52,6 +56,28 @@ materials = tobj.parse_mtl("model.mtl")      # a path-like object is accepted
 `mtl` accepts a single blob, a mapping of `name -> contents`, or a sequence of
 `(name, contents)` pairs; contents may be bytes or `str` (encoded as UTF-8).
 Names are matched case-insensitively against the `mtllib` line's basename.
+
+## Streaming very large files
+
+`load` keeps the whole scene in memory (about 12 bytes per face corner plus
+the attribute arrays). For files that do not fit, `iter_load` parses a window
+at a time, so memory stays proportional to `chunk_bytes`:
+
+```python
+import numpy as np
+
+for chunk in tobj.iter_load("huge.obj", chunk_bytes=64 << 20):
+    chunk.vertices        # (n, 3) vertices defined in this window
+    chunk.vertex_offset   # global id of chunk.vertices[0]
+    chunk.triangles()     # (F, 3) global, 0-based vertex ids
+    chunk.material_ids    # index into chunk.material_names (-1 = none)
+```
+
+The source may also be a binary file object such as `gzip.open(path, "rb")`.
+Streaming covers `v`/`vn`/`vt`/`f`/`g`/`o`/`usemtl`; polygons are
+fan-triangulated (the full loader's robust tessellator needs every vertex in
+memory), and lines, points, materials, tags and skinning are only available
+from `load`.
 
 ## Numbers, arrays and lifetimes
 
@@ -71,16 +97,20 @@ design; copy them (e.g. `np.array(view)`) before mutating.
 
 ## Loading options
 
-`load_obj` / `load_obj_from_memory` accept:
+`load` / `loads` take keyword-only options (a misspelled one is a `TypeError`):
 
 | option | default | meaning |
 | --- | --- | --- |
+| `precision` | `32` | `32` (float32) or `64` (float64) |
 | `triangulate` | `True` | triangulate n-gons during the load |
-| `vertex_color` | `True` | store per-vertex RGB when present |
+| `vertex_colors` | `True` | store per-vertex RGB when present |
 | `vertex_color_fallback` | `True` | fill vertices without color as white |
-| `parse_freeform` | `False` | parse and retain `curv`/`surf`/... records |
-| `num_threads` | `0` | `0` keeps the single-threaded verified core; `-1` uses all cores, `N` uses N threads (wheels include the threaded prepass) |
-| `max_vertices`, `max_indices`, `max_faces`, `max_face_arity`, `max_materials`, `max_shapes`, `max_line_bytes`, `max_input_bytes` | `0` | hard caps; `0` selects the loader default |
+| `freeform` | `False` | parse and retain `curv`/`surf`/... records |
+| `num_threads` | `None` | `None` uses the default (see Performance); `0` is the single-threaded verified core, `-1` all cores, `N` N threads |
+| `limits` | `None` | a `tobj.Limits(max_vertices=..., max_input_bytes=..., ...)`; `0` fields keep the loader default |
+
+`load_obj` / `load_obj_from_memory` (the 2.0 release candidates' names) still
+work, emit a `DeprecationWarning`, and accept the old option names.
 
 Errors raise `tinyobjloader.LoadError` with the loader's message; file loads
 include the path (`I/O error (while loading 'model.obj')`), and non-fatal issues
@@ -105,7 +135,7 @@ result.num_triangles
 ### Subdivision tags
 
 ```python
-scene = tobj.load_obj("quad.obj", triangulate=False)   # tags need raw faces
+scene = tobj.load("quad.obj", triangulate=False)   # tags need raw faces
 info = tobj.parse_subd(scene.shapes[0])
 info.ok, info.errors, info.scheme, info.creases, info.corners, info.holes
 info.canonical        # bytes, canonical `t` lines
@@ -133,6 +163,7 @@ xml = tobj.mtlx_render(open("model.mtl").read(), fmt="xml")   # or "mtl", "dump"
 
 ```python
 text = tobj.write_obj(scene)     # bytes, canonical Wavefront .obj
+tobj.write_obj(scene, "out.obj") # or straight to a file
 ```
 
 Only mesh topology is written (`v`, `vt`, `vn`, `g`, `usemtl`, `s`, `f`, plus

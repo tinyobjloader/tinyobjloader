@@ -75,7 +75,7 @@ t crease 2/1/0 0 3 1
 
 
 def test_subd_tags():
-    scene = tobj.load_obj_from_memory(SUBD_OBJ, triangulate=False)
+    scene = tobj.loads(SUBD_OBJ, triangulate=False)
     quad, bad = scene.shapes
 
     info = tobj.parse_subd(quad)
@@ -94,7 +94,7 @@ def test_subd_tags():
 
 
 def test_subd_accepts_mesh():
-    scene = tobj.load_obj_from_memory(SUBD_OBJ, triangulate=False)
+    scene = tobj.loads(SUBD_OBJ, triangulate=False)
     assert tobj.parse_subd(scene.shapes[0].mesh).ok
 
 
@@ -113,7 +113,7 @@ f 1 2 3
 
 
 def test_skeletons():
-    scene = tobj.load_obj_from_memory(SKEL_OBJ)
+    scene = tobj.loads(SKEL_OBJ)
     info = tobj.parse_skel(scene)
     assert info.ok and info.errors == []
     assert [joint.name for joint in info.joints] == ["hips", "head"]
@@ -130,7 +130,7 @@ def test_skeletons():
 
 
 def test_skeleton_joint_id_mismatch():
-    scene = tobj.load_obj_from_memory(SKEL_OBJ.replace(b"vw 1 1 1", b"vw 1 2 1"))
+    scene = tobj.loads(SKEL_OBJ.replace(b"vw 1 1 1", b"vw 1 2 1"))
     info = tobj.parse_skel(scene)
     assert not info.ok
     assert info.errors == ["vw: joint id without a skel_joint"]
@@ -169,7 +169,7 @@ def test_mtlx_render():
 
 
 def test_write_obj_output_shape():
-    scene = tobj.load_obj(str(MODELS / "cube.obj"))
+    scene = tobj.load(str(MODELS / "cube.obj"))
     text = tobj.write_obj(scene)
     lines = text.decode().splitlines()
     assert any(line.startswith("v ") for line in lines)

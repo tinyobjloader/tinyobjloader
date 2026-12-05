@@ -18,7 +18,7 @@ typedef TOBJ_PY_CAT(tobj_real_buf, TOBJ_SUF) TOBJ_PY_FN(real_buf_t);
 typedef struct TOBJ_PY_FN(scene_owner) {
   TOBJ_PY_FN(scene_t) scene;
   uint32_t *skin_vertex_ids;
-  uint32_t *skin_offsets;
+  uint64_t *skin_offsets;
   int32_t *skin_joint_ids;
   TOBJ_REAL *skin_weights;
   size_t num_skin;
@@ -55,6 +55,16 @@ static PyObject *TOBJ_PY_FN(vec3)(const TOBJ_REAL v[3]) {
 /* Capsule owner                                                             */
 /* ------------------------------------------------------------------------- */
 
+static void TOBJ_PY_FN(scene_owner_free)(TOBJ_PY_FN(scene_owner_t) *o) {
+  if (!o) return;
+  free(o->skin_vertex_ids);
+  free(o->skin_offsets);
+  free(o->skin_joint_ids);
+  free(o->skin_weights);
+  TOBJ_PY_CAT(tobj_scene_free, TOBJ_SUF)(&o->scene);
+  free(o);
+}
+
 static void TOBJ_PY_FN(scene_owner_destroy)(PyObject *capsule) {
   TOBJ_PY_FN(scene_owner_t) *o =
       (TOBJ_PY_FN(scene_owner_t) *)PyCapsule_GetPointer(capsule,
@@ -63,12 +73,13 @@ static void TOBJ_PY_FN(scene_owner_destroy)(PyObject *capsule) {
     PyErr_Clear();
     return;
   }
-  free(o->skin_vertex_ids);
-  free(o->skin_offsets);
-  free(o->skin_joint_ids);
-  free(o->skin_weights);
-  TOBJ_PY_CAT(tobj_scene_free, TOBJ_SUF)(&o->scene);
-  free(o);
+  TOBJ_PY_FN(scene_owner_free)(o);
+}
+
+static TOBJ_PY_FN(scene_owner_t) *TOBJ_PY_FN(scene_from_capsule)(
+    PyObject *capsule) {
+  return (TOBJ_PY_FN(scene_owner_t) *)PyCapsule_GetPointer(capsule,
+                                                           TOBJ_PY_CAPSULE);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -241,7 +252,7 @@ static int TOBJ_PY_FN(flatten_skin)(TOBJ_PY_FN(scene_owner_t) *o) {
   if (n == 0) return 0;
   for (i = 0; i < n; i++) total += a->skin_weights[i].num_weights;
   o->skin_vertex_ids = (uint32_t *)malloc(n * sizeof(uint32_t));
-  o->skin_offsets = (uint32_t *)malloc((n + 1) * sizeof(uint32_t));
+  o->skin_offsets = (uint64_t *)malloc((n + 1) * sizeof(uint64_t));
   o->skin_joint_ids = total ? (int32_t *)malloc(total * sizeof(int32_t)) : NULL;
   o->skin_weights =
       total ? (TOBJ_REAL *)malloc(total * sizeof(TOBJ_REAL)) : NULL;
@@ -254,7 +265,7 @@ static int TOBJ_PY_FN(flatten_skin)(TOBJ_PY_FN(scene_owner_t) *o) {
     const TOBJ_PY_CAT(tobj_skin_weight, TOBJ_SUF) *sw = &a->skin_weights[i];
     size_t k;
     o->skin_vertex_ids[i] = (uint32_t)sw->vertex_id;
-    o->skin_offsets[i] = (uint32_t)at;
+    o->skin_offsets[i] = (uint64_t)at;
     for (k = 0; k < sw->num_weights; k++) {
       o->skin_joint_ids[at] = sw->weights[k].joint_id;
       o->skin_weights[at] = sw->weights[k].weight;
@@ -263,7 +274,7 @@ static int TOBJ_PY_FN(flatten_skin)(TOBJ_PY_FN(scene_owner_t) *o) {
       at++;
     }
   }
-  o->skin_offsets[n] = (uint32_t)at;
+  o->skin_offsets[n] = (uint64_t)at;
   o->num_skin = n;
   o->max_joint_id = max_joint;
   return 0;
@@ -439,7 +450,7 @@ static PyObject *TOBJ_PY_FN(build_attrib)(PyObject *buffer_type,
                                sizeof(uint32_t), "I")) < 0 ||
         tobj_py_set(skin, "offsets",
                     tobj_py_mv(buffer_type, cap, o->skin_offsets, o->num_skin + 1,
-                               sizeof(uint32_t), "I")) < 0 ||
+                               sizeof(uint64_t), "Q")) < 0 ||
         tobj_py_set(skin, "joint_ids",
                     tobj_py_mv(buffer_type, cap, o->skin_joint_ids, o->skin_offsets[o->num_skin],
                                sizeof(int32_t), "i")) < 0 ||
@@ -471,49 +482,36 @@ static PyObject *TOBJ_PY_FN(build_result)(PyObject *buffer_type,
                                           PyObject *warnings,
                                           PyObject *errors) {
   PyObject *out = PyDict_New();
-  PyObject *attrib = NULL, *shapes = NULL, *materials = NULL;
+  PyObject *names = NULL;
   size_t i;
 
-  if (!out) return NULL;
-  if (tobj_py_set(out, "warnings", warnings) < 0) goto fail;
-  warnings = NULL;
-  if (tobj_py_set(out, "errors", errors) < 0) goto fail;
-  errors = NULL;
-  if (tobj_py_set(out, "capsule", Py_NewRef(cap)) < 0) goto fail;
-
-  attrib = TOBJ_PY_FN(build_attrib)(buffer_type, cap, o);
-  if (!attrib || tobj_py_set(out, "attrib", attrib) < 0) goto fail;
-  attrib = NULL;
-
-  shapes = PyList_New(0);
-  if (!shapes) goto fail;
-  for (i = 0; i < o->scene.num_shapes; i++) {
-    PyObject *shape = TOBJ_PY_FN(build_shape)(buffer_type, cap, &o->scene.shapes[i]);
-    if (!shape || PyList_Append(shapes, shape) < 0) {
-      Py_XDECREF(shape);
-      goto fail;
-    }
-    Py_DECREF(shape);
-  }
-  if (tobj_py_set(out, "shapes", shapes) < 0) {
-    shapes = NULL;
+  if (!out) goto fail;
+  if (tobj_py_set(out, "warnings", warnings) < 0) {
+    warnings = NULL;
     goto fail;
   }
-  shapes = NULL;
-
-  materials = PyList_New(0);
-  if (!materials) goto fail;
-  for (i = 0; i < o->scene.num_materials; i++) {
-    PyObject *material =
-        TOBJ_PY_FN(build_material)(&o->scene.materials[i]);
-    if (!material || PyList_Append(materials, material) < 0) {
-      Py_XDECREF(material);
-      goto fail;
-    }
-    Py_DECREF(material);
+  warnings = NULL;
+  if (tobj_py_set(out, "errors", errors) < 0) {
+    errors = NULL;
+    goto fail;
   }
-  if (tobj_py_set(out, "materials", materials) < 0) {
-    materials = NULL;
+  errors = NULL;
+  if (tobj_py_set(out, "capsule", Py_NewRef(cap)) < 0 ||
+      tobj_py_set(out, "attrib", TOBJ_PY_FN(build_attrib)(buffer_type, cap, o)) < 0 ||
+      tobj_py_set(out, "num_materials",
+                  PyLong_FromSize_t(o->scene.num_materials)) < 0)
+    goto fail;
+
+  names = PyList_New((Py_ssize_t)o->scene.num_shapes);
+  if (!names) goto fail;
+  for (i = 0; i < o->scene.num_shapes; i++) {
+    const char *n = o->scene.shapes[i].name;
+    PyObject *name = PyUnicode_FromString(n ? n : "");
+    if (!name) goto fail;
+    PyList_SetItem(names, (Py_ssize_t)i, name);
+  }
+  if (tobj_py_set(out, "shape_names", names) < 0) {
+    names = NULL;
     goto fail;
   }
   return out;
@@ -521,11 +519,155 @@ static PyObject *TOBJ_PY_FN(build_result)(PyObject *buffer_type,
 fail:
   Py_XDECREF(warnings);
   Py_XDECREF(errors);
-  Py_XDECREF(attrib);
-  Py_XDECREF(shapes);
-  Py_XDECREF(materials);
-  Py_DECREF(out);
+  Py_XDECREF(names);
+  Py_XDECREF(out);
   return NULL;
+}
+
+static PyObject *TOBJ_PY_FN(scene_index_arg)(PyObject *module, PyObject *args,
+                                             const char *fmt,
+                                             TOBJ_PY_FN(scene_owner_t) **out,
+                                             Py_ssize_t *index) {
+  PyObject *cap;
+  (void)module;
+  if (!PyArg_ParseTuple(args, fmt, &cap, index)) return NULL;
+  *out = TOBJ_PY_FN(scene_from_capsule)(cap);
+  return *out ? cap : NULL;
+}
+
+static PyObject *TOBJ_PY_FN(shape)(PyObject *module, PyObject *args) {
+  TOBJ_PY_FN(scene_owner_t) *o;
+  Py_ssize_t i;
+  PyObject *buffer_type, *res;
+  PyObject *cap =
+      TOBJ_PY_FN(scene_index_arg)(module, args, "On:shape", &o, &i);
+  if (!cap) return NULL;
+  if (i < 0 || (size_t)i >= o->scene.num_shapes) {
+    PyErr_SetString(PyExc_IndexError, "shape index out of range");
+    return NULL;
+  }
+  buffer_type = PyObject_GetAttrString(module, "_Buffer");
+  if (!buffer_type) return NULL;
+  res = TOBJ_PY_FN(build_shape)(buffer_type, cap, &o->scene.shapes[i]);
+  Py_DECREF(buffer_type);
+  return res;
+}
+
+static PyObject *TOBJ_PY_FN(material)(PyObject *module, PyObject *args) {
+  TOBJ_PY_FN(scene_owner_t) *o;
+  Py_ssize_t i;
+  PyObject *cap =
+      TOBJ_PY_FN(scene_index_arg)(module, args, "On:material", &o, &i);
+  if (!cap) return NULL;
+  if (i < 0 || (size_t)i >= o->scene.num_materials) {
+    PyErr_SetString(PyExc_IndexError, "material index out of range");
+    return NULL;
+  }
+  return TOBJ_PY_FN(build_material)(&o->scene.materials[i]);
+}
+
+/* All shapes' faces concatenated into one set of arrays. */
+typedef struct TOBJ_PY_FN(merged) {
+  tobj_index *indices;
+  unsigned int *arity;
+  int *material_ids;
+  unsigned int *smoothing_ids;
+  uint64_t *shape_face_offsets;
+} TOBJ_PY_FN(merged_t);
+
+static void TOBJ_PY_FN(merged_free)(TOBJ_PY_FN(merged_t) *m) {
+  if (!m) return;
+  free(m->indices);
+  free(m->arity);
+  free(m->material_ids);
+  free(m->smoothing_ids);
+  free(m->shape_face_offsets);
+  free(m);
+}
+
+static void TOBJ_PY_FN(merged_destroy)(PyObject *capsule) {
+  TOBJ_PY_FN(merged_free)(
+      (TOBJ_PY_FN(merged_t) *)PyCapsule_GetPointer(capsule, NULL));
+}
+
+static PyObject *TOBJ_PY_FN(merged)(PyObject *module, PyObject *args) {
+  PyObject *cap, *buffer_type = NULL, *owner = NULL, *out = NULL;
+  TOBJ_PY_FN(scene_owner_t) *o;
+  TOBJ_PY_FN(merged_t) *m = NULL;
+  size_t ns, nc = 0, nf = 0, s_i;
+
+  if (!PyArg_ParseTuple(args, "O:merged", &cap)) return NULL;
+  o = TOBJ_PY_FN(scene_from_capsule)(cap);
+  if (!o) return NULL;
+  ns = o->scene.num_shapes;
+  for (s_i = 0; s_i < ns; s_i++) {
+    nc += o->scene.shapes[s_i].mesh.num_indices;
+    nf += o->scene.shapes[s_i].mesh.num_faces;
+  }
+  m = (TOBJ_PY_FN(merged_t) *)calloc(1, sizeof *m);
+  if (!m) return PyErr_NoMemory();
+  m->indices = (tobj_index *)malloc((nc ? nc : 1) * sizeof(tobj_index));
+  m->arity = (unsigned int *)malloc((nf ? nf : 1) * sizeof(unsigned int));
+  m->material_ids = (int *)malloc((nf ? nf : 1) * sizeof(int));
+  m->smoothing_ids = (unsigned int *)malloc((nf ? nf : 1) * sizeof(unsigned int));
+  m->shape_face_offsets = (uint64_t *)malloc((ns + 1) * sizeof(uint64_t));
+  if (!m->indices || !m->arity || !m->material_ids || !m->smoothing_ids ||
+      !m->shape_face_offsets) {
+    TOBJ_PY_FN(merged_free)(m);
+    return PyErr_NoMemory();
+  }
+
+  Py_BEGIN_ALLOW_THREADS
+  {
+    size_t ci = 0, fi = 0;
+    for (s_i = 0; s_i < ns; s_i++) {
+      const TOBJ_PY_FN(mesh_t) *mesh = &o->scene.shapes[s_i].mesh;
+      m->shape_face_offsets[s_i] = fi;
+      if (mesh->num_indices)
+        memcpy(m->indices + ci, mesh->indices,
+               mesh->num_indices * sizeof(tobj_index));
+      if (mesh->num_faces) {
+        memcpy(m->arity + fi, mesh->num_face_vertices,
+               mesh->num_faces * sizeof(unsigned int));
+        memcpy(m->material_ids + fi, mesh->material_ids,
+               mesh->num_faces * sizeof(int));
+        memcpy(m->smoothing_ids + fi, mesh->smoothing_group_ids,
+               mesh->num_faces * sizeof(unsigned int));
+      }
+      ci += mesh->num_indices;
+      fi += mesh->num_faces;
+    }
+    m->shape_face_offsets[ns] = fi;
+  }
+  Py_END_ALLOW_THREADS
+
+  owner = PyCapsule_New(m, NULL, TOBJ_PY_FN(merged_destroy));
+  if (!owner) {
+    TOBJ_PY_FN(merged_free)(m);
+    return NULL;
+  }
+  buffer_type = PyObject_GetAttrString(module, "_Buffer");
+  out = buffer_type ? PyDict_New() : NULL;
+  if (!out ||
+      tobj_py_set(out, "indices",
+                  tobj_py_mv(buffer_type, owner, m->indices, nc * 3,
+                             sizeof(int), "i")) < 0 ||
+      tobj_py_set(out, "num_face_vertices",
+                  tobj_py_mv(buffer_type, owner, m->arity, nf,
+                             sizeof(unsigned int), "I")) < 0 ||
+      tobj_py_set(out, "material_ids",
+                  tobj_py_mv(buffer_type, owner, m->material_ids, nf,
+                             sizeof(int), "i")) < 0 ||
+      tobj_py_set(out, "smoothing_group_ids",
+                  tobj_py_mv(buffer_type, owner, m->smoothing_ids, nf,
+                             sizeof(unsigned int), "I")) < 0 ||
+      tobj_py_set(out, "shape_face_offsets",
+                  tobj_py_mv(buffer_type, owner, m->shape_face_offsets,
+                             ns + 1, sizeof(uint64_t), "Q")) < 0)
+    Py_CLEAR(out);
+  Py_XDECREF(buffer_type);
+  Py_DECREF(owner);
+  return out;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -553,6 +695,37 @@ static void TOBJ_PY_FN(fill_config)(tobj_load_config *cfg,
 #define TOBJ_PY_DEFAULT_OPTIONS                                                 \
   {1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
+/* Takes ownership of `owner` on every path. */
+static PyObject *TOBJ_PY_FN(finish_load)(PyObject *module,
+                                         TOBJ_PY_FN(scene_owner_t) *owner,
+                                         const tobj_diag *diag) {
+  PyObject *capsule, *buffer_type, *warnings, *errors, *result = NULL;
+
+  if (TOBJ_PY_FN(flatten_skin)(owner) < 0) {
+    TOBJ_PY_FN(scene_owner_free)(owner);
+    return NULL;
+  }
+  capsule = PyCapsule_New(owner, TOBJ_PY_CAPSULE,
+                          TOBJ_PY_FN(scene_owner_destroy));
+  if (!capsule) {
+    TOBJ_PY_FN(scene_owner_free)(owner);
+    return NULL;
+  }
+  buffer_type = PyObject_GetAttrString(module, "_Buffer");
+  warnings = tobj_py_message_list(diag->warn, diag->warn_len);
+  errors = tobj_py_message_list(diag->err, diag->err_len);
+  if (buffer_type && warnings && errors) {
+    result = TOBJ_PY_FN(build_result)(buffer_type, capsule, owner, warnings,
+                                      errors);
+  } else {
+    Py_XDECREF(warnings);
+    Py_XDECREF(errors);
+  }
+  Py_XDECREF(buffer_type);
+  Py_DECREF(capsule);
+  return result;
+}
+
 static PyObject *TOBJ_PY_FN(load_from_memory)(PyObject *module, PyObject *args,
                                               PyObject *kwds) {
   static char *kwlist[] = {"data",
@@ -579,8 +752,7 @@ static PyObject *TOBJ_PY_FN(load_from_memory)(PyObject *module, PyObject *args,
   tobj_load_config cfg;
   tobj_result r;
   TOBJ_PY_FN(scene_owner_t) *owner = NULL;
-  PyObject *capsule = NULL, *warnings = NULL, *errors = NULL, *result = NULL;
-  PyObject *buffer_type = NULL;
+  PyObject *result = NULL;
   char *input = NULL;
   size_t input_len = 0;
 
@@ -593,17 +765,11 @@ static PyObject *TOBJ_PY_FN(load_from_memory)(PyObject *module, PyObject *args,
           &opts.max_line_bytes, &opts.max_input_bytes))
     return NULL;
 
-  buffer_type = PyObject_GetAttrString(module, "_Buffer");
-  if (!buffer_type) return NULL;
-  if (PyObject_GetBuffer(data_obj, &view, PyBUF_CONTIG_RO) < 0) {
-    Py_DECREF(buffer_type);
-    return NULL;
-  }
+  if (PyObject_GetBuffer(data_obj, &view, PyBUF_CONTIG_RO) < 0) return NULL;
   memset(&table, 0, sizeof table);
   memset(&diag, 0, sizeof diag);
   if (tobj_py_mtl_table_build(mtl_obj, &table) < 0) {
     PyBuffer_Release(&view);
-    Py_DECREF(buffer_type);
     return NULL;
   }
   input = (char *)view.buf;
@@ -629,38 +795,11 @@ static PyObject *TOBJ_PY_FN(load_from_memory)(PyObject *module, PyObject *args,
     tobj_py_raise_load(module, r, &diag, NULL);
     goto done;
   }
-  if (TOBJ_PY_FN(flatten_skin)(owner) < 0) goto done;
-
-  capsule = PyCapsule_New(owner, TOBJ_PY_CAPSULE,
-                          TOBJ_PY_FN(scene_owner_destroy));
-  if (!capsule) goto done;
-  {
-    TOBJ_PY_FN(scene_owner_t) *opaque =
-        (TOBJ_PY_FN(scene_owner_t) *)PyCapsule_GetPointer(capsule,
-                                                          TOBJ_PY_CAPSULE);
-    owner = NULL;
-    if (!opaque) goto done;
-    warnings = tobj_py_message_list(diag.warn, diag.warn_len);
-    errors = tobj_py_message_list(diag.err, diag.err_len);
-    if (!warnings || !errors) goto done;
-    result = TOBJ_PY_FN(build_result)(buffer_type, capsule, opaque, warnings, errors);
-    warnings = NULL;
-    errors = NULL;
-  }
+  result = TOBJ_PY_FN(finish_load)(module, owner, &diag);
+  owner = NULL;
 
 done:
-  if (owner) {
-    free(owner->skin_vertex_ids);
-    free(owner->skin_offsets);
-    free(owner->skin_joint_ids);
-    free(owner->skin_weights);
-    TOBJ_PY_CAT(tobj_scene_free, TOBJ_SUF)(&owner->scene);
-    free(owner);
-  }
-  Py_XDECREF(capsule);
-  Py_XDECREF(warnings);
-  Py_XDECREF(errors);
-  Py_XDECREF(buffer_type);
+  TOBJ_PY_FN(scene_owner_free)(owner);
   tobj_diag_free(&diag, NULL);
   tobj_py_mtl_table_clear(&table);
   PyBuffer_Release(&view);
@@ -690,8 +829,7 @@ static PyObject *TOBJ_PY_FN(load_from_file)(PyObject *module, PyObject *args,
   tobj_load_config cfg;
   tobj_result r;
   TOBJ_PY_FN(scene_owner_t) *owner = NULL;
-  PyObject *capsule = NULL, *warnings = NULL, *errors = NULL, *result = NULL;
-  PyObject *buffer_type = NULL;
+  PyObject *result = NULL;
   const char *path = NULL;
 
   if (!PyArg_ParseTupleAndKeywords(
@@ -703,12 +841,10 @@ static PyObject *TOBJ_PY_FN(load_from_file)(PyObject *module, PyObject *args,
           &opts.max_materials, &opts.max_shapes, &opts.max_line_bytes,
           &opts.max_input_bytes))
     return NULL;
+  memset(&diag, 0, sizeof diag);
   path = PyBytes_AsString(path_obj);
   if (!path) goto done;
-  buffer_type = PyObject_GetAttrString(module, "_Buffer");
-  if (!buffer_type) goto done;
 
-  memset(&diag, 0, sizeof diag);
   owner = (TOBJ_PY_FN(scene_owner_t) *)calloc(1, sizeof *owner);
   if (!owner) {
     PyErr_NoMemory();
@@ -731,33 +867,11 @@ static PyObject *TOBJ_PY_FN(load_from_file)(PyObject *module, PyObject *args,
     tobj_py_raise_load(module, r, &diag, path);
     goto done;
   }
-  if (TOBJ_PY_FN(flatten_skin)(owner) < 0) goto done;
-
-  capsule = PyCapsule_New(owner, TOBJ_PY_CAPSULE,
-                          TOBJ_PY_FN(scene_owner_destroy));
-  if (!capsule) goto done;
-
-  warnings = tobj_py_message_list(diag.warn, diag.warn_len);
-  errors = tobj_py_message_list(diag.err, diag.err_len);
-  if (!warnings || !errors) goto done;
-  result = TOBJ_PY_FN(build_result)(buffer_type, capsule, owner, warnings, errors);
-  warnings = NULL;
-  errors = NULL;
+  result = TOBJ_PY_FN(finish_load)(module, owner, &diag);
   owner = NULL;
 
 done:
-  if (owner) {
-    free(owner->skin_vertex_ids);
-    free(owner->skin_offsets);
-    free(owner->skin_joint_ids);
-    free(owner->skin_weights);
-    TOBJ_PY_CAT(tobj_scene_free, TOBJ_SUF)(&owner->scene);
-    free(owner);
-  }
-  Py_XDECREF(capsule);
-  Py_XDECREF(warnings);
-  Py_XDECREF(errors);
-  Py_XDECREF(buffer_type);
+  TOBJ_PY_FN(scene_owner_free)(owner);
   tobj_diag_free(&diag, NULL);
   Py_XDECREF(path_obj);
   return result;

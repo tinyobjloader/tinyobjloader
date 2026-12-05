@@ -17,7 +17,7 @@ def test_concurrent_loads():
     def work():
         try:
             for _ in range(ITERATIONS):
-                scene = tobj.load_obj(str(MODELS / "cube.obj"), precision=64)
+                scene = tobj.load(str(MODELS / "cube.obj"), precision=64)
                 results.append(
                     (len(scene.attrib.vertices), len(scene.shapes[0].mesh.indices))
                 )

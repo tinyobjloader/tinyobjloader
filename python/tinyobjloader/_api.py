@@ -9,8 +9,11 @@ Nothing here imports numpy unconditionally.
 from __future__ import annotations
 
 import os as _os
-from dataclasses import dataclass, field
-from typing import Any, Self
+import threading as _threading
+import warnings as _warnings
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, fields
+from typing import Any, BinaryIO, Self
 
 from . import _core
 
@@ -23,17 +26,23 @@ __all__ = [
     "Array",
     "Attrib",
     "FreeformInfo",
+    "Limits",
     "Lines",
     "Material",
+    "MergedMesh",
     "Mesh",
+    "ObjChunk",
     "ObjScene",
     "Points",
     "Shape",
     "SkinWeights",
     "Tag",
     "TextureOption",
+    "iter_load",
+    "load",
     "load_obj",
     "load_obj_from_memory",
+    "loads",
     "parse_mtl",
     "write_obj",
 ]
@@ -42,12 +51,14 @@ Array = Any
 
 _NUMPY = _np is not None
 # Buffer format characters used by the extension: "f"/"d" for the two real
-# families, "i"/"I" for the 32-bit index and count arrays.
+# families, "i"/"I" for the 32-bit index and count arrays, "Q" for 64-bit
+# offsets.
 _DTYPES = {
     "f": _np.float32 if _NUMPY else None,
     "d": _np.float64 if _NUMPY else None,
     "i": _np.int32 if _NUMPY else None,
     "I": _np.uint32 if _NUMPY else None,
+    "Q": _np.uint64 if _NUMPY else None,
 }
 
 
@@ -263,11 +274,50 @@ class Mesh:
     def texcoord_indices(self) -> Array:
         return _column(self.indices, 2)
 
+    def triangles(self) -> Array:
+        """Vertex indices as an ``(F, 3)`` array; every face must be a triangle."""
+        if self.num_faces and any_non_triangle(self.num_face_vertices):
+            raise ValueError("mesh has non-triangle faces; load with triangulate=True")
+        if _NUMPY:
+            return self.indices[:, 0].reshape(-1, 3)
+        flat = self.vertex_indices
+        return [tuple(flat[i : i + 3]) for i in range(0, len(flat), 3)]
+
+    def split_by_material(self) -> dict[int, Array]:
+        """Triangle vertex indices grouped by material id (requires numpy)."""
+        if not _NUMPY:
+            raise RuntimeError("split_by_material requires numpy")
+        tris = self.triangles()
+        ids = _np.asarray(self.material_ids)
+        return {int(m): tris[ids == m] for m in _np.unique(ids)}
+
     def __repr__(self) -> str:
         return (
             f"Mesh(faces={len(self.num_face_vertices)}, corners={self.num_indices}, "
             f"tags={len(self.tags)})"
         )
+
+
+@dataclass(slots=True, repr=False)
+class MergedMesh(Mesh):
+    """Every shape's faces in one set of arrays (see :meth:`ObjScene.merged`).
+
+    Faces of shape ``i`` are ``shape_face_offsets[i]:shape_face_offsets[i + 1]``.
+    """
+
+    shape_face_offsets: Array = None
+
+    def __repr__(self) -> str:
+        return (
+            f"MergedMesh(faces={self.num_faces}, corners={self.num_indices}, "
+            f"shapes={max(len(self.shape_face_offsets) - 1, 0)})"
+        )
+
+
+def any_non_triangle(arity) -> bool:
+    if _NUMPY:
+        return bool((_np.asarray(arity) != 3).any())
+    return any(n != 3 for n in arity)
 
 
 @dataclass(slots=True)
@@ -315,21 +365,91 @@ class Shape:
         )
 
 
-@dataclass(slots=True)
+class _LazyList(Sequence):
+    """Read-only sequence that builds items on first access and caches them."""
+
+    __slots__ = ("_build", "_items", "_lock")
+
+    def __init__(self, count: int, build) -> None:
+        self._build = build
+        self._items: list = [None] * count
+        self._lock = _threading.Lock()
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        item = self._items[index]
+        if item is None:
+            if index < 0:
+                index += len(self._items)
+            with self._lock:
+                item = self._items[index]
+                if item is None:
+                    item = self._items[index] = self._build(index)
+        return item
+
+    def __repr__(self) -> str:
+        return f"<{len(self)} items>"
+
+
 class ObjScene:
-    attrib: Attrib
-    shapes: list[Shape]
-    materials: list[Material]
-    warnings: list[str]
-    errors: list[str]
-    precision: int
-    _capsule: Any = field(default=None, repr=False, compare=False)
+    """A loaded `.obj` scene.
+
+    ``shapes`` and ``materials`` are built lazily, so scenes with very many
+    groups stay cheap until they are visited. Arrays are zero-copy views of
+    the loader's memory and keep it alive on their own.
+    """
+
+    __slots__ = ("attrib", "shapes", "materials", "shape_names", "warnings",
+                 "errors", "precision", "_capsule")
+
+    def __init__(self, raw: dict, precision: int) -> None:
+        capsule = raw["capsule"]
+        core = _core_for(precision)
+        self._capsule = capsule
+        self.precision = precision
+        self.attrib = _attrib(raw["attrib"], precision)
+        self.shape_names: list[str] = list(raw["shape_names"])
+        self.warnings: list[str] = list(raw["warnings"])
+        self.errors: list[str] = list(raw["errors"])
+        self.shapes: Sequence[Shape] = _LazyList(
+            len(self.shape_names),
+            lambda i: _shape(core.shape(capsule, i), precision),
+        )
+        self.materials: Sequence[Material] = _LazyList(
+            raw["num_materials"], lambda i: _material(core.material(capsule, i))
+        )
+
+    def merged(self) -> MergedMesh:
+        """Concatenate the faces of every shape (one copy, done in C)."""
+        raw = _core_for(self.precision).merged(self._require())
+        num_faces = 0 if raw["num_face_vertices"] is None else len(raw["num_face_vertices"])
+        num_indices = 0 if raw["indices"] is None else len(raw["indices"]) // 3
+        return MergedMesh(
+            indices=_array(raw["indices"], "i", 3),
+            num_face_vertices=_array(raw["num_face_vertices"], "I"),
+            material_ids=_array(raw["material_ids"], "i"),
+            smoothing_group_ids=_array(raw["smoothing_group_ids"], "I"),
+            tags=[],
+            tag_lines=[],
+            num_indices=num_indices,
+            num_faces=num_faces,
+            shape_face_offsets=_array(raw["shape_face_offsets"], "Q"),
+        )
+
+    def _require(self):
+        if self._capsule is None:
+            raise ValueError("the scene has been closed")
+        return self._capsule
 
     def close(self) -> None:
         """Drop this object's reference to the loaded scene.
 
-        Arrays handed out keep the scene alive (they own a reference to it),
-        so this never invalidates memory in use.
+        Arrays and shapes handed out keep the scene alive (they own a
+        reference to it), so this never invalidates memory in use.
         """
         self._capsule = None
 
@@ -349,6 +469,71 @@ class ObjScene:
             f"ObjScene(shapes={len(self.shapes)}, materials={len(self.materials)}, "
             f"vertices={len(self.attrib.vertices)}, precision={self.precision}, "
             f"warnings={len(self.warnings)}, errors={len(self.errors)})"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """Hard caps for untrusted input; ``0`` keeps the loader's default."""
+
+    max_vertices: int = 0
+    max_indices: int = 0
+    max_faces: int = 0
+    max_face_arity: int = 0
+    max_materials: int = 0
+    max_shapes: int = 0
+    max_line_bytes: int = 0
+    max_input_bytes: int = 0
+
+    def as_kwargs(self) -> dict[str, int]:
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+
+@dataclass(slots=True)
+class ObjChunk:
+    """One window of a streamed file (see :func:`iter_load`).
+
+    Attribute arrays hold only the elements defined in this window; global
+    element ``i`` of the file is ``vertex_offset + i`` of the window that
+    defined it. Face indices are global (absolute, 0-based), so they may
+    refer to vertices from earlier windows. ``material_ids`` and
+    ``group_ids`` index :attr:`material_names` / :attr:`group_names`
+    (``-1`` = none), which grow as the stream proceeds.
+    """
+
+    vertices: Array
+    colors: Array
+    normals: Array
+    texcoords: Array
+    indices: Array
+    num_face_vertices: Array
+    material_ids: Array
+    group_ids: Array
+    vertex_offset: int
+    normal_offset: int
+    texcoord_offset: int
+    byte_offset: int
+    byte_length: int
+    material_names: list[str]
+    group_names: list[str]
+
+    @property
+    def num_faces(self) -> int:
+        return len(self.num_face_vertices)
+
+    def triangles(self) -> Array:
+        """Vertex indices as ``(F, 3)``; requires ``triangulate=True``."""
+        if self.num_faces and any_non_triangle(self.num_face_vertices):
+            raise ValueError("chunk has non-triangle faces; use triangulate=True")
+        if _NUMPY:
+            return self.indices[:, 0].reshape(-1, 3)
+        flat = _column(self.indices, 0)
+        return [tuple(flat[i : i + 3]) for i in range(0, len(flat), 3)]
+
+    def __repr__(self) -> str:
+        return (
+            f"ObjChunk(bytes={self.byte_offset}+{self.byte_length}, "
+            f"vertices={len(self.vertices)}, faces={self.num_faces})"
         )
 
 
@@ -480,7 +665,7 @@ def _attrib(raw: dict, precision: int) -> Attrib:
     if skin is not None:
         skin = SkinWeights(
             vertex_ids=_array(skin["vertex_ids"], "I"),
-            offsets=_array(skin["offsets"], "I"),
+            offsets=_array(skin["offsets"], "Q"),
             joint_ids=_array(skin["joint_ids"], "i"),
             weights=_array(skin["weights"], _real_format(precision)),
             max_joint_id=skin["max_joint_id"],
@@ -497,16 +682,20 @@ def _attrib(raw: dict, precision: int) -> Attrib:
     )
 
 
-def _scene_from_raw(raw: dict, precision: int) -> ObjScene:
-    return ObjScene(
-        attrib=_attrib(raw["attrib"], precision),
-        shapes=[_shape(shape, precision) for shape in raw["shapes"]],
-        materials=[_material(material) for material in raw["materials"]],
-        warnings=list(raw["warnings"]),
-        errors=list(raw["errors"]),
-        precision=precision,
-        _capsule=raw["capsule"],
-    )
+class _CoreFamily:
+    __slots__ = ("load_from_file", "load_from_memory", "parse_mtl", "write_obj",
+                 "shape", "material", "merged", "stream_new", "stream_feed")
+
+    def __init__(self, suffix: str) -> None:
+        for name in self.__slots__:
+            setattr(self, name, getattr(_core, f"{name}_{suffix}"))
+
+
+_CORE = {32: _CoreFamily("f"), 64: _CoreFamily("d")}
+
+
+def _core_for(bits: int) -> _CoreFamily:
+    return _CORE[bits]
 
 
 # ---------------------------------------------------------------------------
@@ -514,15 +703,63 @@ def _scene_from_raw(raw: dict, precision: int) -> ObjScene:
 # ---------------------------------------------------------------------------
 
 
-def load_obj(path, *, precision: int | str = 32, **options) -> ObjScene:
-    """Load an `.obj` file (and its `.mtl` libraries) from disk."""
+def _options(triangulate, vertex_colors, vertex_color_fallback, freeform,
+             num_threads, limits) -> dict:
+    opts = {
+        "triangulate": bool(triangulate),
+        "vertex_color": bool(vertex_colors),
+        "vertex_color_fallback": bool(vertex_color_fallback),
+        "parse_freeform": bool(freeform),
+        "num_threads": int(num_threads),
+    }
+    if limits is not None:
+        if not isinstance(limits, Limits):
+            raise TypeError("limits must be a tinyobjloader.Limits")
+        opts.update(limits.as_kwargs())
+    return opts
+
+
+DEFAULT_NUM_THREADS = 0
+
+
+def load(
+    path,
+    *,
+    precision: int | str = 32,
+    triangulate: bool = True,
+    vertex_colors: bool = True,
+    vertex_color_fallback: bool = True,
+    freeform: bool = False,
+    num_threads: int | None = None,
+    limits: Limits | None = None,
+) -> ObjScene:
+    """Load an `.obj` file (and the `.mtl` libraries it names) from disk.
+
+    ``num_threads``: ``0`` single-threaded, ``-1`` all cores, ``N`` threads.
+    For files too large for memory use :func:`iter_load`.
+    """
     bits = _precision_tag(precision)
-    loader = _core.load_from_file_d if bits == 64 else _core.load_from_file_f
-    return _scene_from_raw(loader(_os.fspath(path), **options), bits)
+    if num_threads is None:
+        num_threads = DEFAULT_NUM_THREADS
+    opts = _options(triangulate, vertex_colors, vertex_color_fallback, freeform,
+                    num_threads, limits)
+    raw = _core_for(bits).load_from_file(_os.fspath(path), **opts)
+    return ObjScene(raw, bits)
 
 
-def load_obj_from_memory(data, *, precision: int | str = 32, mtl=None, **options) -> ObjScene:
-    """Load an `.obj` buffer.
+def loads(
+    data,
+    *,
+    mtl=None,
+    precision: int | str = 32,
+    triangulate: bool = True,
+    vertex_colors: bool = True,
+    vertex_color_fallback: bool = True,
+    freeform: bool = False,
+    num_threads: int | None = None,
+    limits: Limits | None = None,
+) -> ObjScene:
+    """Load `.obj` contents from text or any bytes-like buffer (no copy).
 
     ``mtl`` may be a single `.mtl` blob (bytes or text) or a mapping/sequence
     of ``name -> contents``; names are matched against the ``mtllib`` line.
@@ -530,10 +767,88 @@ def load_obj_from_memory(data, *, precision: int | str = 32, mtl=None, **options
     bits = _precision_tag(precision)
     if isinstance(data, str):
         data = data.encode()
-    loader = (
-        _core.load_from_memory_d if bits == 64 else _core.load_from_memory_f
-    )
-    return _scene_from_raw(loader(data, mtl=_normalize_mtl(mtl), **options), bits)
+    if num_threads is None:
+        num_threads = DEFAULT_NUM_THREADS
+    opts = _options(triangulate, vertex_colors, vertex_color_fallback, freeform,
+                    num_threads, limits)
+    raw = _core_for(bits).load_from_memory(data, mtl=_normalize_mtl(mtl), **opts)
+    return ObjScene(raw, bits)
+
+
+def _open_binary(source) -> tuple[BinaryIO, bool]:
+    if hasattr(source, "read"):
+        return source, False
+    return open(source, "rb", buffering=0), True
+
+
+def iter_load(
+    source,
+    *,
+    chunk_bytes: int = 64 << 20,
+    precision: int | str = 32,
+    triangulate: bool = True,
+    vertex_colors: bool = True,
+) -> Iterator[ObjChunk]:
+    """Stream an `.obj` file window by window with bounded memory.
+
+    ``source`` is a path or a binary file object (e.g. ``gzip.open(...)``).
+    Each :class:`ObjChunk` covers about ``chunk_bytes`` of input. Handles
+    ``v``/``vn``/``vt``/``f``/``g``/``o``/``usemtl``; other records are
+    skipped. Polygons are fan-triangulated when ``triangulate`` is set.
+    """
+    if chunk_bytes < 1:
+        raise ValueError("chunk_bytes must be positive")
+    bits = _precision_tag(precision)
+    core = _core_for(bits)
+    real = _real_format(bits)
+    state = core.stream_new(triangulate=bool(triangulate), vertex_color=bool(vertex_colors))
+    material_names: list[str] = []
+    group_names: list[str] = []
+    handle, owned = _open_binary(source)
+
+    def emit(window, offset: int) -> ObjChunk:
+        raw = core.stream_feed(state, window)
+        material_names.extend(raw["new_material_names"])
+        group_names.extend(raw["new_group_names"])
+        return ObjChunk(
+            vertices=_array(raw["vertices"], real, 3),
+            colors=_array(raw["colors"], real, 3),
+            normals=_array(raw["normals"], real, 3),
+            texcoords=_array(raw["texcoords"], real, 2),
+            indices=_array(raw["indices"], "i", 3),
+            num_face_vertices=_array(raw["num_face_vertices"], "I"),
+            material_ids=_array(raw["material_ids"], "i"),
+            group_ids=_array(raw["group_ids"], "i"),
+            vertex_offset=raw["vertex_offset"],
+            normal_offset=raw["normal_offset"],
+            texcoord_offset=raw["texcoord_offset"],
+            byte_offset=offset,
+            byte_length=len(window),
+            material_names=material_names,
+            group_names=group_names,
+        )
+
+    try:
+        tail = b""
+        offset = 0
+        while True:
+            block = handle.read(chunk_bytes)
+            if not block:
+                if tail:
+                    yield emit(tail, offset)
+                return
+            buf = tail + block if tail else block
+            cut = buf.rfind(b"\n")
+            if cut < 0:
+                tail = buf
+                continue
+            window = memoryview(buf)[: cut + 1]
+            yield emit(window, offset)
+            offset += cut + 1
+            tail = buf[cut + 1 :]
+    finally:
+        if owned:
+            handle.close()
 
 
 def parse_mtl(data, *, precision: int | str = 32) -> list[Material]:
@@ -547,13 +862,54 @@ def parse_mtl(data, *, precision: int | str = 32) -> list[Material]:
     elif isinstance(data, _os.PathLike):
         with open(data, "rb") as handle:
             data = handle.read()
-    parser = _core.parse_mtl_d if bits == 64 else _core.parse_mtl_f
-    return [_material(raw) for raw in parser(data)]
+    return [_material(raw) for raw in _core_for(bits).parse_mtl(data)]
 
 
-def write_obj(scene: ObjScene) -> bytes:
-    """Write a loaded scene back out as canonical Wavefront `.obj` text."""
-    if scene._capsule is None:
-        raise ValueError("the scene has been closed")
-    writer = _core.write_obj_d if scene.precision == 64 else _core.write_obj_f
-    return writer(scene._capsule)
+def write_obj(scene: ObjScene, path=None) -> bytes | None:
+    """Write a loaded scene as canonical Wavefront `.obj` text.
+
+    Returns the bytes, or writes them to ``path`` and returns ``None``.
+    """
+    text = _core_for(scene.precision).write_obj(scene._require())
+    if path is None:
+        return text
+    with open(path, "wb") as handle:
+        handle.write(text)
+    return None
+
+
+def _deprecated(old: str, new: str) -> None:
+    _warnings.warn(
+        f"tinyobjloader.{old} is deprecated; use tinyobjloader.{new}",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
+def load_obj(path, **kwargs) -> ObjScene:
+    """Deprecated alias of :func:`load`."""
+    _deprecated("load_obj", "load")
+    return load(path, **_legacy_kwargs(kwargs))
+
+
+def load_obj_from_memory(data, **kwargs) -> ObjScene:
+    """Deprecated alias of :func:`loads`."""
+    _deprecated("load_obj_from_memory", "loads")
+    return loads(data, **_legacy_kwargs(kwargs))
+
+
+_LEGACY_NAMES = {"vertex_color": "vertex_colors", "parse_freeform": "freeform"}
+
+
+def _legacy_kwargs(kwargs: dict) -> dict:
+    out = {}
+    caps = {}
+    limit_names = {f.name for f in fields(Limits)}
+    for key, value in kwargs.items():
+        if key in limit_names:
+            caps[key] = value
+        else:
+            out[_LEGACY_NAMES.get(key, key)] = value
+    if caps:
+        out["limits"] = Limits(**caps)
+    return out

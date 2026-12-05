@@ -30,7 +30,7 @@ f 1 4 5
 
 
 def test_face_vertices_two_quads_untriangulated():
-    scene = tobj.load_obj_from_memory(TWO_QUADS, triangulate=False)
+    scene = tobj.loads(TWO_QUADS, triangulate=False)
     (shape,) = scene.shapes
     assert flat(shape.mesh.num_face_vertices) == [4, 4]
     assert rows(shape.mesh.indices) == [
@@ -46,37 +46,37 @@ def test_face_vertices_two_quads_untriangulated():
 
 
 def test_face_vertices_two_quads_triangulated():
-    scene = tobj.load_obj_from_memory(TWO_QUADS, triangulate=True)
+    scene = tobj.loads(TWO_QUADS, triangulate=True)
     (shape,) = scene.shapes
     assert flat(shape.mesh.num_face_vertices) == [3, 3, 3, 3]
     assert len(shape.mesh.indices) == 12
 
 
 def test_mixed_arity():
-    scene = tobj.load_obj_from_memory(MIXED_ARITY, triangulate=False)
+    scene = tobj.loads(MIXED_ARITY, triangulate=False)
     (shape,) = scene.shapes
     assert flat(shape.mesh.num_face_vertices) == [4, 3]
 
-    scene = tobj.load_obj_from_memory(MIXED_ARITY, triangulate=True)
+    scene = tobj.loads(MIXED_ARITY, triangulate=True)
     (shape,) = scene.shapes
     assert flat(shape.mesh.num_face_vertices) == [3, 3, 3]
 
 
 def test_vertex_values():
-    scene = tobj.load_obj_from_memory(TWO_QUADS, triangulate=False)
+    scene = tobj.loads(TWO_QUADS, triangulate=False)
     verts = rows(scene.attrib.vertices)
     assert len(verts) == 8
     assert verts[4] == pytest.approx((46.367584, 82.676086, 8.867414), abs=1e-5)
 
 
 def test_issue_400_file_fixture():
-    scene = tobj.load_obj(str(MODELS / "issue-400-num-face-vertices.obj"), triangulate=False)
+    scene = tobj.load(str(MODELS / "issue-400-num-face-vertices.obj"), triangulate=False)
     (shape,) = scene.shapes
     assert flat(shape.mesh.num_face_vertices) == [4, 3, 3]
 
 
 def test_load_cube_from_file():
-    scene = tobj.load_obj(str(MODELS / "cube.obj"))
+    scene = tobj.load(str(MODELS / "cube.obj"))
     assert scene.errors == []
     assert scene.shapes
     assert len(scene.attrib.vertices) == 8
@@ -90,8 +90,8 @@ def test_load_cube_from_file():
 
 
 def test_precision_selection():
-    f32 = tobj.load_obj(str(MODELS / "cube.obj"), precision=32)
-    f64 = tobj.load_obj(str(MODELS / "cube.obj"), precision=64)
+    f32 = tobj.load(str(MODELS / "cube.obj"), precision=32)
+    f64 = tobj.load(str(MODELS / "cube.obj"), precision=64)
     assert len(f32.attrib.vertices) == len(f64.attrib.vertices)
     if hasattr(f32.attrib.vertices, "dtype"):
         assert f32.attrib.vertices.dtype.name == "float32"
@@ -103,10 +103,10 @@ def test_precision_selection():
 
 
 def test_precision_alias_and_validation():
-    scene = tobj.load_obj(str(MODELS / "cube.obj"), precision="float64")
+    scene = tobj.load(str(MODELS / "cube.obj"), precision="float64")
     assert scene.precision == 64
     with pytest.raises(ValueError):
-        tobj.load_obj(str(MODELS / "cube.obj"), precision=16)
+        tobj.load(str(MODELS / "cube.obj"), precision=16)
 
 
 def test_memory_load_with_mtl_mapping():
@@ -118,7 +118,7 @@ usemtl painted
 f 1 2 3
 """
     mtl = b"newmtl painted\nKd 0.8 0.2 0.1\n"
-    scene = tobj.load_obj_from_memory(obj, mtl={"m.mtl": mtl})
+    scene = tobj.loads(obj, mtl={"m.mtl": mtl})
     (shape,) = scene.shapes
     assert flat(shape.mesh.material_ids) == [0]
     (material,) = scene.materials
@@ -127,15 +127,15 @@ f 1 2 3
 
 
 def test_vertex_colors():
-    scene = tobj.load_obj(str(MODELS / "cube-vertexcol.obj"))
+    scene = tobj.load(str(MODELS / "cube-vertexcol.obj"))
     assert len(scene.attrib.colors) == len(scene.attrib.vertices)
 
 
 def test_write_obj_roundtrip():
-    scene = tobj.load_obj(str(MODELS / "cube.obj"))
+    scene = tobj.load(str(MODELS / "cube.obj"))
     text = tobj.write_obj(scene)
     assert text.startswith(b"v ")
-    again = tobj.load_obj_from_memory(text)
+    again = tobj.loads(text)
     assert len(again.attrib.vertices) == len(scene.attrib.vertices)
     assert sum(len(s.mesh.indices) for s in again.shapes) == sum(
         len(s.mesh.indices) for s in scene.shapes
@@ -143,7 +143,7 @@ def test_write_obj_roundtrip():
 
 
 def test_closed_scene_still_usable_arrays():
-    scene = tobj.load_obj(str(MODELS / "cube.obj"))
+    scene = tobj.load(str(MODELS / "cube.obj"))
     verts = scene.attrib.vertices
     scene.close()
     assert len(verts) == 8
@@ -152,7 +152,7 @@ def test_closed_scene_still_usable_arrays():
 
 
 def test_context_manager():
-    with tobj.load_obj(str(MODELS / "cube.obj")) as scene:
+    with tobj.load(str(MODELS / "cube.obj")) as scene:
         assert len(scene.shapes) > 0
     assert scene._capsule is None
 
@@ -165,7 +165,7 @@ l 1 2 3
 p 1
 f 1 2 3
 """
-    scene = tobj.load_obj_from_memory(obj)
+    scene = tobj.loads(obj)
     (shape,) = scene.shapes
     assert rows(shape.lines.indices) == [(0, -1, -1), (1, -1, -1), (2, -1, -1)]
     assert flat(shape.lines.num_line_vertices) == [3]
@@ -175,13 +175,13 @@ f 1 2 3
 
 def test_freeform_summary():
     obj = b"v 0 0 0\ncstype bezier\ncurv 0 1 1 2\n"
-    scene = tobj.load_obj_from_memory(obj, parse_freeform=True)
+    scene = tobj.loads(obj, freeform=True)
     info = scene.shapes[0].freeform
     assert info is not None
     assert info.num_curves == 1
     assert info.num_surfaces == 0
 
-    plain = tobj.load_obj_from_memory(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    plain = tobj.loads(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     assert plain.shapes[0].freeform is None
 
 
@@ -199,21 +199,21 @@ def _write_grid(path, resolution):
 
 def test_file_load_options_are_parsed():
     """Keyword options on the file path must not shift into each other."""
-    scene = tobj.load_obj(str(MODELS / "cube.obj"), triangulate=False)
+    scene = tobj.load(str(MODELS / "cube.obj"), triangulate=False)
     assert scene.shapes
     for shape in scene.shapes:
         assert flat(shape.mesh.num_face_vertices) == [4]
 
-    assert len(tobj.load_obj(str(MODELS / "cube.obj"), num_threads=0).shapes) > 0
-    assert len(tobj.load_obj(str(MODELS / "cube.obj"), num_threads=-1).shapes) > 0
+    assert len(tobj.load(str(MODELS / "cube.obj"), num_threads=0).shapes) > 0
+    assert len(tobj.load(str(MODELS / "cube.obj"), num_threads=-1).shapes) > 0
 
 
 def test_multithreaded_matches_singlethreaded(tmp_path):
     path = tmp_path / "grid128.obj"
     _write_grid(path, 128)
 
-    single = tobj.load_obj(str(path))
-    threaded = tobj.load_obj(str(path), num_threads=-1)
+    single = tobj.load(str(path))
+    threaded = tobj.load(str(path), num_threads=-1)
 
     assert flat(single.attrib.vertices) == flat(threaded.attrib.vertices)
     assert rows(single.shapes[0].mesh.indices) == rows(threaded.shapes[0].mesh.indices)

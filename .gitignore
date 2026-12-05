@@ -21,3 +21,5 @@ build-osd/
 
 # Python wheel build output
 /wheelhouse/
+python/tinyobjloader/_core*.so
+python/tinyobjloader/_core*.pyd
