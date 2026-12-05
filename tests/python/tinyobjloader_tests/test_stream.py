@@ -160,6 +160,10 @@ def test_stream_state_refuses_use_after_failure():
         _core.stream_feed_f(state, b"v 0 0 0\n")
 
 
+@pytest.mark.skipif(
+    __import__("sysconfig").get_config_var("Py_GIL_DISABLED"),
+    reason="free-threaded builds use deferred refcounts for types",
+)
 def test_buffers_do_not_leak_type_references():
     import gc
     import sys
