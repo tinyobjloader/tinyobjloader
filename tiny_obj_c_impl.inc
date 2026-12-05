@@ -13,8 +13,6 @@
 
 typedef struct TOBJ_T(tobj_builder) {
   const tobj_allocator *alloc;
-  void (*consumed)(void *ud, const uint8_t *p, size_t n); /* window parsed */
-  void *consumed_ud;
   tobj_arena *arena;
   tobj_diag *diag;
   const tobj_load_config *cfg;
@@ -96,6 +94,8 @@ typedef struct TOBJ_T(tobj_builder) {
   /* skin weights produced by the core loader (arena-owned) */
   TOBJ_T(tobj_skin_weight) * core_skin;
   size_t core_num_skin;
+  void (*consumed)(void *ud, const uint8_t *p, size_t n); /* window parsed */
+  void *consumed_ud;
 } TOBJ_T(tobj_builder);
 
 /* Counts used for index fixup: running counts in MT pass 2, else live counts. */
