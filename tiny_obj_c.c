@@ -866,11 +866,13 @@ static tobj_result tobj_win_file_open(tobj_file_buf *fb, const char *path,
     wchar_t *w = (wchar_t *)tobj_alloc(a, (size_t)n * sizeof(wchar_t), 16);
     if (!w) return TOBJ_ERR_ALLOC;
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, w, n) > 0)
-      h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+      h = CreateFileW(w, GENERIC_READ,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     tobj_free(a, w, (size_t)n * sizeof(wchar_t));
   } else {
-    h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+    h = CreateFileA(path, GENERIC_READ,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
   }
   if (h == INVALID_HANDLE_VALUE) return TOBJ_ERR_IO;

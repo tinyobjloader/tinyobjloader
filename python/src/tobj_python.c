@@ -23,6 +23,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 #ifndef TOBJ_PY_VERSION
 #define TOBJ_PY_VERSION "0.0.0"
@@ -36,6 +39,26 @@ _Static_assert(offsetof(tobj_index, normal_index) == sizeof(int),
                "tobj_index layout");
 _Static_assert(offsetof(tobj_index, texcoord_index) == 2 * sizeof(int),
                "tobj_index layout");
+
+/* 1 if *flag went from 0 to 1. Atomic: free-threaded builds have no GIL to
+ * serialize the check and the set. */
+static int tobj_py_try_acquire(volatile long *flag) {
+#if defined(_MSC_VER) && !defined(__clang__)
+  return _InterlockedCompareExchange(flag, 1, 0) == 0;
+#else
+  long expected = 0;
+  return __atomic_compare_exchange_n(flag, &expected, 1, 0, __ATOMIC_ACQ_REL,
+                                     __ATOMIC_ACQUIRE);
+#endif
+}
+
+static void tobj_py_release(volatile long *flag) {
+#if defined(_MSC_VER) && !defined(__clang__)
+  _InterlockedExchange(flag, 0);
+#else
+  __atomic_store_n(flag, 0, __ATOMIC_RELEASE);
+#endif
+}
 
 #define TOBJ_PY_CAT_(a, b) a##b
 #define TOBJ_PY_CAT(a, b) TOBJ_PY_CAT_(a, b)
@@ -78,7 +101,8 @@ static int tobj_py_buffer_getbuffer(PyObject *self, Py_buffer *view, int flags) 
                         flags) < 0)
     return -1;
   view->itemsize = buffer->itemsize;
-  if (flags & PyBUF_FORMAT) view->format = buffer->format;
+  /* A NULL format means "B"; it must agree with itemsize, so always set it. */
+  view->format = buffer->format;
   /* PyBuffer_FillInfo assumes itemsize 1, so its shape is the byte length.
    * Report the element count instead. The view keeps `self` alive. */
   if (flags & PyBUF_ND) view->shape = &buffer->count;
@@ -88,8 +112,11 @@ static int tobj_py_buffer_getbuffer(PyObject *self, Py_buffer *view, int flags) 
 
 static void tobj_py_buffer_dealloc(PyObject *self) {
   tobj_py_buffer *buffer = (tobj_py_buffer *)self;
+  PyTypeObject *type = Py_TYPE(self);
   Py_CLEAR(buffer->owner);
   PyObject_Free(self);
+  /* Heap-type instances own a reference to their type. */
+  Py_DECREF(type);
 }
 
 static PyObject *tobj_py_buffer_new(PyObject *type, PyObject *owner,

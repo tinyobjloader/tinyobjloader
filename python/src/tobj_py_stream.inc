@@ -143,6 +143,12 @@ typedef struct TOBJ_PY_FN(stream) {
   /* per-feed scratch */
   TOBJ_PY_FN(chunk_t) *chunk;
   int failed;
+  /* A failed feed may have interned names or moved the ids, so the state is
+   * no longer consistent with what Python has seen; refuse further feeds. */
+  int poisoned;
+  /* Set while a feed runs (the parse releases the GIL); concurrent feeds on
+   * one state are rejected instead of racing on `chunk`. */
+  volatile long busy;
 } TOBJ_PY_FN(stream_t);
 
 static void TOBJ_PY_FN(stream_destroy)(PyObject *capsule) {
@@ -323,10 +329,24 @@ static PyObject *TOBJ_PY_FN(stream_feed)(PyObject *module, PyObject *args) {
   s = (TOBJ_PY_FN(stream_t) *)PyCapsule_GetPointer(cap,
                                                    TOBJ_PY_CAPSULE ".stream");
   if (!s) return NULL;
-  if (PyObject_GetBuffer(data, &view, PyBUF_CONTIG_RO) < 0) return NULL;
+  if (s->poisoned) {
+    PyErr_SetString(PyExc_RuntimeError,
+                    "stream state is unusable after a failed chunk");
+    return NULL;
+  }
+  if (!tobj_py_try_acquire(&s->busy)) {
+    PyErr_SetString(PyExc_RuntimeError,
+                    "stream state is already in use by another thread");
+    return NULL;
+  }
+  if (PyObject_GetBuffer(data, &view, PyBUF_CONTIG_RO) < 0) {
+    tobj_py_release(&s->busy);
+    return NULL;
+  }
   c = (TOBJ_PY_FN(chunk_t) *)calloc(1, sizeof *c);
   if (!c) {
     PyBuffer_Release(&view);
+    tobj_py_release(&s->busy);
     return PyErr_NoMemory();
   }
   memset(&cb, 0, sizeof cb);
@@ -354,14 +374,14 @@ static PyObject *TOBJ_PY_FN(stream_feed)(PyObject *module, PyObject *args) {
   Py_END_ALLOW_THREADS
 
   s->chunk = NULL;
+  tobj_py_release(&s->busy);
   PyBuffer_Release(&view);
-  if (s->failed) {
-    tobj_diag_free(&diag, NULL);
-    TOBJ_PY_FN(chunk_free)(c);
-    return PyErr_NoMemory();
-  }
-  if (r != TOBJ_OK) {
-    tobj_py_raise_load(module, r, &diag, NULL);
+  if (s->failed || r != TOBJ_OK) {
+    s->poisoned = 1;
+    if (s->failed)
+      PyErr_NoMemory();
+    else
+      tobj_py_raise_load(module, r, &diag, NULL);
     tobj_diag_free(&diag, NULL);
     TOBJ_PY_FN(chunk_free)(c);
     return NULL;
