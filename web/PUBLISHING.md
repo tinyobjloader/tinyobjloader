@@ -64,11 +64,12 @@ via `files` in `package.json`.
 
 ## 2. Publish (local)
 
-The version in `package.json` is `2.0.0-rc.13`, a **prerelease**. Recent npm
-rejects a prerelease when the dist-tag is left at its default, but an explicit
-`npm publish --tag latest` is still accepted — and older npm (such as the 11.13
-on this machine) does not check at all. Either way the RC would become the
-version every `npm install tinyobj` gets.
+Stable versions (e.g. `2.0.1`) publish to `latest`. A **prerelease** version
+(`2.0.0-rc.13`, the first, hand-published release) must not: recent npm rejects
+a prerelease when the dist-tag is left at its default, but an explicit
+`npm publish --tag latest` is still accepted, and older npm does not check at
+all. Either way the RC would become the version every `npm install tinyobj`
+gets.
 
 `prepublishOnly` (`scripts/prepublish-check.sh`) enforces this: it rebuilds
 `dist/`, runs both test suites, checks the tarball manifest, and **aborts** when
@@ -90,8 +91,8 @@ npm dist-tag add tinyobj@2.0.0-rc.13 latest
 npm dist-tag ls tinyobj           # latest: 2.0.0-rc.13 ; next: 2.0.0-rc.13
 ```
 
-For the first stable release, bump `version` in `web/package.json` to `2.0.0`
-(keep it in sync with `TINYOBJLOADER_VERSION` in `CMakeLists.txt`), then:
+For a stable release, bump `version` in `web/package.json` (the first stable one
+is `2.0.1`, matching `TINYOBJLOADER_VERSION` in `CMakeLists.txt`), then:
 
 ```sh
 npm publish                       # tag: latest
@@ -125,9 +126,9 @@ Trigger it only by pushing a tag that matches the package version. There is no
 manual dispatch and no branch trigger: a tagged commit is the only way to stage.
 
 ```sh
-# web/package.json must say 2.0.0-rc.13
-git tag npm-v2.0.0-rc.13
-git push origin npm-v2.0.0-rc.13
+# web/package.json must say 2.0.1
+git tag -a npm-v2.0.1 -m "tinyobj npm 2.0.1"
+git push origin npm-v2.0.1
 ```
 
 Note the `npm-` prefix: the repository's existing `v*` tags drive the C++/PyPI
