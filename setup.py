@@ -8,10 +8,14 @@ so the module can declare ``Py_MOD_GIL_NOT_USED``.
 
 import sys
 import sysconfig
+import tomllib
+from pathlib import Path
 
 from setuptools import Extension, setup
 
-VERSION = "2.0.0rc15"
+# pyproject.toml is the single source of the version.
+with open(Path(__file__).with_name("pyproject.toml"), "rb") as _f:
+    VERSION = tomllib.load(_f)["project"]["version"]
 
 SOURCES = [
     "python/src/tobj_python.c",

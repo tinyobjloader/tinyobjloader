@@ -1,49 +1,78 @@
 name: Python
 
-on: [push, pull_request]
+on:
+  push:
+    branches: ["**"]
+    # Path filters are not applied to tag pushes, so release tags always run.
+    tags: ["v*"]
+    paths: &python_paths
+      - "python/**"
+      - "tests/python/**"
+      - "tiny_obj_c.c"
+      - "tiny_obj_c.h"
+      - "tiny_obj_c_*.inc"
+      - "tobj_*.c"
+      - "tobj_*.h"
+      - "tobj_*.inc"
+      - "setup.py"
+      - "pyproject.toml"
+      - "MANIFEST.in"
+      - ".github/workflows/python.yml"
+  pull_request:
+    paths: *python_paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
 
 jobs:
-  build_abi3:
-    name: Build abi3 wheel (cp311+, x86_64 manylinux)
-    runs-on: ubuntu-latest
+  build_wheels:
+    name: Wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # manylinux + musllinux, x86_64
+          - os: ubuntu-latest
+            archs: x86_64
+          # native aarch64 runner: wheels are built and tested without QEMU
+          - os: ubuntu-24.04-arm
+            archs: aarch64
+          - os: windows-latest
+            archs: AMD64
+          - os: windows-11-arm
+            archs: ARM64
+          # arm64 is tested natively; the x86_64 cross-build is not run here
+          - os: macos-latest
+            archs: "arm64 x86_64"
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build wheels
+      # Builds and tests every wheel: the build/test settings live in
+      # [tool.cibuildwheel] in pyproject.toml.
+      - name: Build and test wheels
         uses: pypa/cibuildwheel@v4.3.5
         env:
-          # setup.py builds against the stable ABI (3.11) and tags the wheel
-          # cp311-abi3, which covers every later CPython.
-          CIBW_BUILD: "cp311-manylinux_x86_64"
+          CIBW_ARCHS: ${{ matrix.archs }}
+
+      - name: Audit abi3 wheels
+        shell: bash
+        run: |
+          pipx run abi3audit --strict --report wheelhouse/*-abi3-*.whl
 
       - uses: actions/upload-artifact@v7
         with:
-          name: cibw-wheels-abi3
-          path: ./wheelhouse/*.whl
-
-  build_free_threaded:
-    name: Build and test free-threaded wheels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v4.3.5
-        env:
-          CIBW_BUILD: "cp313t-manylinux_x86_64 cp314t-manylinux_x86_64"
-          # These builds deliberately do not use the limited API, so the module
-          # can declare Py_MOD_GIL_NOT_USED. Test them in the same container.
-          CIBW_TEST_COMMAND: "python -m pytest {project}/tests/python -q"
-          CIBW_TEST_REQUIRES: "pytest numpy"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cibw-wheels-ft
+          name: cibw-wheels-${{ matrix.os }}
           path: ./wheelhouse/*.whl
 
   test_wheels:
-    name: Test abi3 wheel on Python ${{ matrix.python-version }}
-    needs: [build_abi3]
+    name: abi3 wheel on Python ${{ matrix.python-version }}${{ matrix.numpy-version == '' && ' (no numpy)' || '' }}
+    needs: [build_wheels]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -70,7 +99,7 @@ jobs:
       - name: Download wheel artifacts
         uses: actions/download-artifact@v8
         with:
-          name: cibw-wheels-abi3
+          name: cibw-wheels-ubuntu-latest
           path: dist
 
       - name: Set up Python and install test dependencies
@@ -80,100 +109,48 @@ jobs:
       - name: Install NumPy
         if: matrix.numpy-version != ''
         working-directory: tests/python
-        run: uv pip install --project . --only-binary :all: numpy==${{ matrix.numpy-version }}
+        run: uv pip install --project . --only-binary ':all:' "numpy==${{ matrix.numpy-version }}"
 
       - name: Install wheel
         working-directory: tests/python
-        run: uv pip install --project . ../../dist/*.whl
+        run: uv pip install --project . ../../dist/*-cp311-abi3-manylinux*x86_64*.whl
 
       - name: Run tests
         working-directory: tests/python
         run: uv run --project . pytest -q
 
-  build_wheels_main:
-    name: Build remaining wheels on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v4.3.5
-        env:
-          CIBW_ARCHS_MACOS: "x86_64 universal2 arm64"
-          CIBW_ARCHS_WINDOWS: "AMD64"
-          # The abi3 and free-threaded x86_64 wheels are built above.
-          # NOTE: CIBW_SKIP *replaces* [tool.cibuildwheel].skip, so inherit the
-          # config-file value with CIBW_INHERIT (cibuildwheel v4).
-          CIBW_INHERIT: "skip:append"
-          CIBW_SKIP: "*-manylinux_x86_64"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cibw-wheels-main-${{ matrix.os }}-${{ strategy.job-index }}
-          path: ./wheelhouse/*.whl
-
-  # cibuildwheel does not clean the CMake build folder, which used to make the
-  # Windows ARM64 cross-build reuse the x86 tree. Keep a dedicated job.
-  build_wheels_win_arm64:
-    name: Build ARM64 wheels on Windows
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v4.3.5
-        env:
-          CIBW_ARCHS_WINDOWS: "ARM64"
-          # delvewheel looks for an arm64 msvcp140.dll that does not exist in a
-          # cross-compile environment. The extension links only the UCRT, so
-          # there is nothing to vendor.
-          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cibw-wheels-win-arm64
-          path: ./wheelhouse/*.whl
-
-  make_sdist:
-    name: Make SDist
+  sdist:
+    name: SDist (build, check, build+test a wheel from it)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
       - name: Build SDist
         run: pipx run build --sdist
+
+      - name: Check metadata
+        run: pipx run twine check --strict dist/*
+
+      # Guards the sdist file list: a source file missing from MANIFEST.in
+      # would make this fail while the wheel build in the worktree succeeds.
+      # The tests themselves run from the checkout (they load models/).
+      - name: Build and test a wheel from the SDist
+        run: |
+          python -m pip install pytest numpy dist/*.tar.gz
+          cd tests/python
+          python -m pytest -q
 
       - uses: actions/upload-artifact@v7
         with:
           name: cibw-sdist
           path: dist/*.tar.gz
 
-  build_from_sdist:
-    name: Build a wheel from the SDist
-    needs: [make_sdist]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: cibw-sdist
-          path: dist
-
-      # Guards the sdist file list: a source file missing from MANIFEST.in
-      # would make this fail while the wheel build in the worktree succeeds.
-      - name: Build wheel from sdist
-        run: pip wheel --no-deps dist/*.tar.gz -w sdist-wheel
-
   upload_all:
-    needs:
-      [build_abi3, build_free_threaded, build_wheels_main, build_wheels_win_arm64, make_sdist]
+    needs: [build_wheels, test_wheels, sdist]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -181,6 +158,16 @@ jobs:
       id-token: write
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches the package version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${version}"
+            exit 1
+          fi
+
       - uses: actions/download-artifact@v8
         with:
           pattern: cibw-*

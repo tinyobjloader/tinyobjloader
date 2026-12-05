@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ version = "2.0.0rc15"
 description = "Tiny but powerful Wavefront OBJ loader (C11 core, numpy optional)"
 readme = { file = "python/README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
-license = { text = "MIT AND ISC" }
+license = "MIT AND ISC"
+license-files = ["LICENSE"]
 authors = [{ name = "Syoyo Fujita", email = "syoyo@lighttransport.com" }]
 keywords = ["obj", "wavefront", "3d", "mesh", "loader", "tessellation", "subdivision"]
 classifiers = [
@@ -45,4 +46,7 @@ tinyobjloader = ["py.typed"]
 # the recent no-GIL interpreters. setup.py turns off the limited API for the
 # free-threaded builds so they can declare Py_MOD_GIL_NOT_USED.
 build = ["cp311-*", "cp313t-*", "cp314t-*"]
-skip = ["*_i686", "*_aarch64", "*-musllinux_*"]
+skip = ["*_i686", "*-win32"]
+# Every wheel is tested in its own build environment.
+test-requires = ["pytest", "numpy"]
+test-command = "python -m pytest {project}/tests/python -q"
