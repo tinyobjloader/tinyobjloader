@@ -23,10 +23,11 @@ illumination) renderer ;-)
 Version notice
 --------------
 
-We recommend using the `release` (main) branch. It contains the v2.0.0 release.
+We recommend using the `release` (main) branch. It contains the v2.0.1 release.
 
 ## What's new
 
+* 6 Dec, 2026 : v2.0.1. The C11 loader (and Python `load()`) parses in windows, releases parsed file pages and no longer copies its output at the end: peak memory drops from ~10x to ~1x the `.obj` size.
 * 6 Dec, 2026 : The Python binding is rewritten as a C11 extension on top of `tiny_obj_c` (stable ABI, free-threaded wheels, numpy optional, streaming `iter_load` for files larger than memory). The pybind11 `ObjReader` API is replaced; see [python/README.md](python/README.md#migrating-from-the-pybind11-binding-200rc13-and-earlier).
 * 19 Jun, 2026 : Added a pure **C11** loader `tiny_obj_c` with its own robust polygon tessellation library `tobj_tess`. Dual float/double precision, freestanding-capable (no libc dependency in the core), line/point/free-form primitives, and optional multithreading/SIMD/mmap (see [Pure C11 loader](#pure-c11-loader-tiny_obj_c)).
 * 22 May, 2026 : Added an optimized in-header loader `LoadObjOpt` with optional multithreading/SIMD (see [Optimized loader](#optimized-loader)).
