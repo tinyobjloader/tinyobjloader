@@ -13,6 +13,8 @@
 
 typedef struct TOBJ_T(tobj_builder) {
   const tobj_allocator *alloc;
+  void (*consumed)(void *ud, const uint8_t *p, size_t n); /* window parsed */
+  void *consumed_ud;
   tobj_arena *arena;
   tobj_diag *diag;
   const tobj_load_config *cfg;
@@ -2059,6 +2061,7 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
           break;
       }
     }
+    if (b->consumed) b->consumed(b->consumed_ud, wb, wl);
   }
   if (b->err != TOBJ_OK) goto done;
 
@@ -2110,9 +2113,21 @@ done:
   tobj_vec_free(&jwv, a);
 }
 
+static tobj_result TOBJ_T(load_obj_mem)(
+    TOBJ_T(tobj_scene) * out, const uint8_t *buf, size_t len,
+    const tobj_load_config *cfg, tobj_diag *diag,
+    void (*consumed)(void *, const uint8_t *, size_t), void *consumed_ud);
+
 tobj_result TOBJ_T(tobj_load_obj_from_memory)(
     TOBJ_T(tobj_scene) * out, const uint8_t *buf, size_t len,
     const tobj_load_config *cfg, tobj_diag *diag) {
+  return TOBJ_T(load_obj_mem)(out, buf, len, cfg, diag, NULL, NULL);
+}
+
+static tobj_result TOBJ_T(load_obj_mem)(
+    TOBJ_T(tobj_scene) * out, const uint8_t *buf, size_t len,
+    const tobj_load_config *cfg, tobj_diag *diag,
+    void (*consumed)(void *, const uint8_t *, size_t), void *consumed_ud) {
   if (!out) return TOBJ_ERR_INVALID_ARG;
   tobj_memset(out, 0, sizeof *out);
   if (!buf && len) return TOBJ_ERR_INVALID_ARG;
@@ -2135,6 +2150,8 @@ tobj_result TOBJ_T(tobj_load_obj_from_memory)(
   TOBJ_T(tobj_builder) b;
   tobj_memset(&b, 0, sizeof b);
   b.alloc = &alloc;
+  b.consumed = consumed;
+  b.consumed_ud = consumed_ud;
   b.arena = arena;
   b.diag = diag;
   b.cfg = cfg;
@@ -2343,7 +2360,10 @@ tobj_result TOBJ_T(tobj_load_obj_from_file)(TOBJ_T(tobj_scene) * out,
     cc.mtl_resolver_user_data = &ctx;
   }
 
-  r = TOBJ_T(tobj_load_obj_from_memory)(out, fb.data, fb.len, &cc, diag);
+  tobj_file_drop drop;
+  drop.fb = &fb;
+  drop.done = 0;
+  r = TOBJ_T(load_obj_mem)(out, fb.data, fb.len, &cc, diag, tobj_file_consumed, &drop);
 
   tobj_free(&alloc, basedir, dlen + 1);
   tobj_file_close(&fb);

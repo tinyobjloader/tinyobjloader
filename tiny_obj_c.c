@@ -16,6 +16,10 @@
  *   ... then tiny_obj_c_impl.inc is included once per precision.
  */
 
+/* madvise()/MADV_DONTNEED are hidden by glibc under strict -std=c11. */
+#if defined(TOBJ_ENABLE_MMAP) && !defined(_WIN32) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE 1
+#endif
 #include "tiny_obj_c.h"
 
 #ifndef TOBJ_NO_LIBC
@@ -1057,6 +1061,33 @@ static void tobj_file_close(tobj_file_buf *fb) {
 #endif
   if (fb->mode == 0 && fb->cap) tobj_free(&fb->alloc, (void *)fb->data, fb->cap);
   fb->data = NULL;
+}
+
+/* Parsed windows of a mapped file are not read again: give their pages back
+ * so a load does not keep the whole input resident. A private read-only
+ * mapping re-faults from the file if it ever is touched again. */
+typedef struct tobj_file_drop {
+  const tobj_file_buf *fb;
+  size_t done; /* bytes from the start already dropped (page multiple) */
+} tobj_file_drop;
+
+static void tobj_file_consumed(void *ud, const uint8_t *p, size_t n) {
+  tobj_file_drop *d = (tobj_file_drop *)ud;
+#if defined(TOBJ_ENABLE_MMAP) && !defined(_WIN32) && defined(MADV_DONTNEED)
+  if (d->fb->mode != 1) return;
+  long pg = sysconf(_SC_PAGESIZE);
+  if (pg <= 0) return;
+  size_t end = (size_t)(p - d->fb->data) + n;
+  end -= end % (size_t)pg;
+  if (end > d->done) {
+    madvise((void *)(d->fb->data + d->done), end - d->done, MADV_DONTNEED);
+    d->done = end;
+  }
+#else
+  (void)d;
+  (void)p;
+  (void)n;
+#endif
 }
 
 typedef struct tobj_file_res_ctx {
