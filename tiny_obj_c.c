@@ -30,6 +30,17 @@
     (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)))
 #include <immintrin.h>
 #define TOBJ_SIMD_X86 1
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+/* mask is never 0 at the call sites */
+static unsigned tobj_ctz32(unsigned mask) {
+  unsigned long idx;
+  _BitScanForward(&idx, mask);
+  return (unsigned)idx;
+}
+#else
+#define tobj_ctz32(mask) ((unsigned)__builtin_ctz(mask))
+#endif
 #elif defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
 #define TOBJ_SIMD_NEON 1
@@ -608,7 +619,7 @@ static size_t tobj_next_eol(const uint8_t *b, size_t i, size_t len) {
     __m256i m = _mm256_or_si256(_mm256_cmpeq_epi8(v, nl),
                                 _mm256_cmpeq_epi8(v, cr));
     unsigned mask = (unsigned)_mm256_movemask_epi8(m);
-    if (mask) return i + (size_t)__builtin_ctz(mask);
+    if (mask) return i + (size_t)tobj_ctz32(mask);
   }
 #elif defined(TOBJ_SIMD_X86) && (defined(__SSE2__) || defined(_MSC_VER))
   const __m128i nl = _mm_set1_epi8('\n');
@@ -617,7 +628,7 @@ static size_t tobj_next_eol(const uint8_t *b, size_t i, size_t len) {
     __m128i v = _mm_loadu_si128((const __m128i *)(b + i));
     __m128i m = _mm_or_si128(_mm_cmpeq_epi8(v, nl), _mm_cmpeq_epi8(v, cr));
     unsigned mask = (unsigned)_mm_movemask_epi8(m);
-    if (mask) return i + (size_t)__builtin_ctz(mask);
+    if (mask) return i + (size_t)tobj_ctz32(mask);
   }
 #elif defined(TOBJ_SIMD_NEON)
   const uint8x16_t nl = vdupq_n_u8('\n');
