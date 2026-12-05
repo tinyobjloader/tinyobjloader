@@ -1,7 +1,7 @@
 """Build the tinyobjloader C11 extension.
 
 Default builds use the CPython stable ABI (3.11+) and produce a
-``cp311-abi3`` wheel. Free-threaded interpreters (``cp313t``/``cp314t``)
+``cp311-abi3`` wheel. Free-threaded interpreters (``cp314t``)
 are detected through ``Py_GIL_DISABLED``; those builds drop the limited API
 so the module can declare ``Py_MOD_GIL_NOT_USED``.
 """

@@ -514,7 +514,7 @@ $ python -m pip install tinyobjloader
 ```
 
 The binding wraps the pure-C11 loader with the CPython C API. It targets the
-stable ABI (Python 3.11+), ships free-threaded (`cp313t`/`cp314t`) wheels, and
+stable ABI (Python 3.11+), ships free-threaded (`cp314t`) wheels, and
 treats NumPy as optional: arrays are zero-copy read-only `memoryview` objects
 unless numpy is installed, in which case they are `numpy.ndarray` views.
 
@@ -545,7 +545,7 @@ documented in [python/README.md](python/README.md).
 
 The version lives in `pyproject.toml` (`2.0.0rc15`). cibuildwheel builds
 `cp311-abi3` wheels (covering Python 3.11+), plus free-threaded
-`cp313t`/`cp314t` wheels, and publishes them with trusted publishing
+`cp314t` wheels, and publishes them with trusted publishing
 (OIDC, no tokens) when a `v*` tag is pushed.
 
 #### How to bump version (For developer)

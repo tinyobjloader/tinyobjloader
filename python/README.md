@@ -4,7 +4,7 @@ Lightweight Python bindings for [tinyobjloader](https://github.com/tinyobjloader
 built directly on the pure-C11 loader with the CPython C API.
 
 * **Stable ABI**: one `cp311-abi3` wheel runs on CPython 3.11 and newer.
-* **Free-threaded**: dedicated `cp313t` / `cp314t` wheels run without the GIL
+* **Free-threaded**: dedicated `cp314t` wheels run without the GIL
   (the module declares `Py_MOD_GIL_NOT_USED`), and parsing releases the GIL.
 * **NumPy optional**: the extension returns zero-copy, read-only `memoryview`
   objects; if numpy is importable they are wrapped in `numpy.ndarray` views.
@@ -207,7 +207,7 @@ Each mode runs in its own process so the reported peak RSS is its own.
 
 ## Free-threaded Python
 
-On `cp313t`/`cp314t` the module opts out of the GIL, and the parse itself
+On `cp314t` the module opts out of the GIL, and the parse itself
 releases it on regular builds too, so loading from several threads scales. All
 state lives in the returned scene object; the module keeps no globals.
 

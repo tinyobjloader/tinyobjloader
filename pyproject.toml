@@ -45,7 +45,7 @@ tinyobjloader = ["py.typed"]
 # Build one abi3 wheel on cp311 (covers 3.11+) and free-threaded wheels for
 # the recent no-GIL interpreters. setup.py turns off the limited API for the
 # free-threaded builds so they can declare Py_MOD_GIL_NOT_USED.
-build = ["cp311-*", "cp313t-*", "cp314t-*"]
+build = ["cp311-*", "cp314t-*"]
 skip = ["*_i686", "*-win32"]
 # Every wheel is tested in its own build environment.
 test-requires = ["pytest", "numpy"]
