@@ -440,6 +440,60 @@ static void test_allocator_without_calloc_or_realloc(void) {
   tobj_scene_free_f(&sc);
 }
 
+typedef struct cb_rec {
+  int idx[64];
+  size_t nidx;
+  size_t nv;
+} cb_rec;
+
+static void rec_vertex(void *ud, float x, float y, float z, float w) {
+  (void)x; (void)y; (void)z; (void)w;
+  ((cb_rec *)ud)->nv++;
+}
+
+static void rec_index(void *ud, const tobj_index *ix, int n) {
+  cb_rec *r = (cb_rec *)ud;
+  for (int i = 0; i < n && r->nidx < 64; i++)
+    r->idx[r->nidx++] = ix[i].vertex_index;
+}
+
+static void test_callbacks_chunked(void) {
+  static const char obj[] =
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+      "v 1 1 0\nf -3 -2 -1\nv 2 2 0\nf 1 -1 -2\n";
+  tobj_callbacks_f cb;
+  memset(&cb, 0, sizeof cb);
+  cb.vertex_cb = rec_vertex;
+  cb.index_cb = rec_index;
+
+  cb_rec whole;
+  memset(&whole, 0, sizeof whole);
+  cb.user_data = &whole;
+  TEST_CHECK(tobj_load_obj_with_callbacks_f((const uint8_t *)obj,
+                                            sizeof obj - 1, &cb, NULL,
+                                            NULL) == TOBJ_OK);
+  TEST_CHECK(whole.nv == 5 && whole.nidx == 9);
+
+  /* every newline-aligned split point must give identical results */
+  for (size_t cut = 0; cut < sizeof obj - 1; cut++) {
+    if (cut && obj[cut - 1] != '\n') continue;
+    cb_rec part;
+    tobj_stream_state st;
+    memset(&part, 0, sizeof part);
+    memset(&st, 0, sizeof st);
+    cb.user_data = &part;
+    TEST_CHECK(tobj_load_obj_with_callbacks_ex_f(
+                   (const uint8_t *)obj, cut, &cb, NULL, NULL, &st) == TOBJ_OK);
+    TEST_CHECK(tobj_load_obj_with_callbacks_ex_f(
+                   (const uint8_t *)obj + cut, sizeof obj - 1 - cut, &cb, NULL,
+                   NULL, &st) == TOBJ_OK);
+    TEST_CHECK(st.num_v == 5);
+    TEST_CHECK(part.nidx == whole.nidx);
+    TEST_CHECK(memcmp(part.idx, whole.idx, whole.nidx * sizeof(int)) == 0);
+    TEST_MSG("cut at %zu", cut);
+  }
+}
+
 TEST_LIST = {
     {"corpus_loads", test_corpus_loads},
     {"both_precisions", test_both_precisions},
@@ -455,6 +509,7 @@ TEST_LIST = {
     {"empty_and_garbage", test_empty_and_garbage},
     {"mtl_standalone", test_mtl_standalone},
     {"io_callbacks", test_io_callbacks},
+    {"callbacks_chunked", test_callbacks_chunked},
     {"memory_io_embedded_nul", test_memory_io_embedded_nul},
     {"allocator_limit_failure", test_allocator_limit_failure},
     {"input_limit_failure", test_input_limit_failure},

@@ -2375,6 +2375,13 @@ void TOBJ_T(tobj_material_list_free)(TOBJ_T(tobj_material_list) * list) {
 tobj_result TOBJ_T(tobj_load_obj_with_callbacks)(
     const uint8_t *buf, size_t len, const TOBJ_T(tobj_callbacks) * cb,
     const tobj_load_config *cfg, tobj_diag *diag) {
+  return TOBJ_T(tobj_load_obj_with_callbacks_ex)(buf, len, cb, cfg, diag,
+                                                 NULL);
+}
+
+tobj_result TOBJ_T(tobj_load_obj_with_callbacks_ex)(
+    const uint8_t *buf, size_t len, const TOBJ_T(tobj_callbacks) * cb,
+    const tobj_load_config *cfg, tobj_diag *diag, tobj_stream_state *state) {
   if (!cb) return TOBJ_ERR_INVALID_ARG;
   if (!buf && len) return TOBJ_ERR_INVALID_ARG;
 
@@ -2406,12 +2413,18 @@ tobj_result TOBJ_T(tobj_load_obj_with_callbacks)(
   tobj_vec_init(&lines, sizeof(tobj_line));
   if (!tobj_build_line_index(buf, len, &lines, &alloc)) b.err = TOBJ_ERR_ALLOC;
 
-  size_t numv = 0, numvt = 0, numvn = 0;
+  size_t numv = 0, numvt = 0, numvn = 0, line_base = 0;
+  if (state) {
+    numv = state->num_v;
+    numvt = state->num_vt;
+    numvn = state->num_vn;
+    line_base = state->num_lines;
+  }
   const char *base = (const char *)buf;
 
   for (size_t i = 0; i < lines.count && b.err == TOBJ_OK; i++) {
     tobj_line *ln = (tobj_line *)tobj_vec_at(&lines, i);
-    b.line = i + 1;
+    b.line = line_base + i + 1;
     if (ln->len > b.caps.line_bytes) {
       b.err = TOBJ_ERR_LIMIT_EXCEEDED;
       break;
@@ -2538,6 +2551,12 @@ tobj_result TOBJ_T(tobj_load_obj_with_callbacks)(
     }
   }
 
+  if (state && b.err == TOBJ_OK) {
+    state->num_v = numv;
+    state->num_vt = numvt;
+    state->num_vn = numvn;
+    state->num_lines = line_base + lines.count;
+  }
   TOBJ_T(builder_dispose)(&b);
   tobj_vec_free(&lines, &alloc);
   tobj_arena_destroy(arena);

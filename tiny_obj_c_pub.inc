@@ -278,6 +278,15 @@ TOBJ_API tobj_result TOBJ_T(tobj_load_obj_with_callbacks)(
     const uint8_t *buf, size_t len, const TOBJ_T(tobj_callbacks) * cb,
     const tobj_load_config *cfg, tobj_diag *diag);
 
+/* Resumable form: feed consecutive newline-terminated chunks of one file with
+ * the same zero-initialized `state`; relative indices and line numbers then
+ * resolve as if the whole file had been passed at once. Materials are scoped
+ * to a single call. `state` is only advanced on success; NULL behaves like
+ * tobj_load_obj_with_callbacks. */
+TOBJ_API tobj_result TOBJ_T(tobj_load_obj_with_callbacks_ex)(
+    const uint8_t *buf, size_t len, const TOBJ_T(tobj_callbacks) * cb,
+    const tobj_load_config *cfg, tobj_diag *diag, tobj_stream_state *state);
+
 TOBJ_API void TOBJ_T(tobj_scene_free)(TOBJ_T(tobj_scene) * scene);
 
 TOBJ_API tobj_result TOBJ_T(tobj_parse_mtl_from_memory)(

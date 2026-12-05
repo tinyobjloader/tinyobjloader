@@ -170,6 +170,14 @@ typedef struct tobj_io_callbacks {
   void *user_data;
 } tobj_io_callbacks;
 
+/* Running counts for tobj_load_obj_with_callbacks_ex (chunked parsing). */
+typedef struct tobj_stream_state {
+  size_t num_v;
+  size_t num_vt;
+  size_t num_vn;
+  size_t num_lines;
+} tobj_stream_state;
+
 /* Load configuration (precision-independent: it has no real fields). */
 typedef struct tobj_load_config {
   tobj_allocator allocator;     /* {0} -> default libc allocator */
@@ -247,6 +255,8 @@ typedef tobj_material_list_d tobj_material_list;
 #define tobj_load_obj_from_file(...) tobj_load_obj_from_file_d(__VA_ARGS__)
 #define tobj_load_obj_with_callbacks(...) \
   tobj_load_obj_with_callbacks_d(__VA_ARGS__)
+#define tobj_load_obj_with_callbacks_ex(...) \
+  tobj_load_obj_with_callbacks_ex_d(__VA_ARGS__)
 #define tobj_load_obj_from_io(...) tobj_load_obj_from_io_d(__VA_ARGS__)
 #define tobj_scene_free(...) tobj_scene_free_d(__VA_ARGS__)
 #define tobj_parse_mtl_from_memory(...) tobj_parse_mtl_from_memory_d(__VA_ARGS__)
@@ -270,6 +280,8 @@ typedef tobj_material_list_f tobj_material_list;
 #define tobj_load_obj_from_file(...) tobj_load_obj_from_file_f(__VA_ARGS__)
 #define tobj_load_obj_with_callbacks(...) \
   tobj_load_obj_with_callbacks_f(__VA_ARGS__)
+#define tobj_load_obj_with_callbacks_ex(...) \
+  tobj_load_obj_with_callbacks_ex_f(__VA_ARGS__)
 #define tobj_load_obj_from_io(...) tobj_load_obj_from_io_f(__VA_ARGS__)
 #define tobj_scene_free(...) tobj_scene_free_f(__VA_ARGS__)
 #define tobj_parse_mtl_from_memory(...) tobj_parse_mtl_from_memory_f(__VA_ARGS__)
