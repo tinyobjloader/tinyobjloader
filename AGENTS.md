@@ -166,13 +166,14 @@ approval, dist-tags) are in `web/PUBLISHING.md`.
 | Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / `pyproject.toml` (PyPI, PEP 440: `2.0.0rc16`) | `web/package.json` |
 | Tag pattern | `v*`; for PyPI exactly `v` + the `pyproject.toml` version | `npm-v*` + the `web/package.json` version |
 | Workflow | `unit.yml`, `python.yml` | `npm-publish.yml` |
-| Approval gate | **none**: a matching `v*` tag publishes to PyPI as soon as CI passes | maintainer 2FA approval of the staged package |
+| Approval gate | required reviewer on the `release` environment | maintainer 2FA approval of the staged package |
 
 Rules for agents:
 
 * Creating or pushing any release tag (`v*`, `npm-v*`) needs its own explicit
   approval from the user, on top of the push policy below. A `v*` tag that
-  matches `pyproject.toml` is an irreversible PyPI release.
+  matches `pyproject.toml` stages an irreversible PyPI release; approving the
+  `release` deployment is the user's step, never the agent's.
 * Push a single tag by name (`git push origin "v$version"`), never
   `git push --tags`, which can start both trains.
 * PyPI and npm never accept a version number twice; check the registry before
