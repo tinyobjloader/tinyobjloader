@@ -17,17 +17,22 @@ README for the C/C++ APIs. Only the float (`_f`) family is exposed here.
 
 ## Install
 
-Not published yet — build from this repository:
+```sh
+npm install tinyobj
+```
+
+To build from this repository instead:
 
 ```sh
-git clone <repo> && cd <repo>/web
+git clone https://github.com/tinyobjloader/tinyobjloader && cd tinyobjloader/web
 ./build.sh                 # needs emcc (Emscripten) in PATH
 npm pack --dry-run         # inspect the tarball
 ```
 
 Maintainers: see [PUBLISHING.md](PUBLISHING.md) for the npm release procedure
-(auth, dist-tags, verification), including why an RC must not be published
-under the default `latest` tag.
+(auth, dist-tags, verification) and
+[doc/releasing.md](https://github.com/tinyobjloader/tinyobjloader/blob/release/doc/releasing.md)
+for how it fits with the C++/PyPI release train.
 
 ## Use
 

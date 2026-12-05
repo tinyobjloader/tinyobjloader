@@ -192,8 +192,8 @@ is loaded relative to `dist/tinyobj.js`, so no bundler config is needed.
 - `package.json` now pins `repository.url` + `repository.directory: "web"`, and
   `homepage` points at the `release` branch's `web/README.md`. Adjust the branch
   if the package eventually lives elsewhere.
-- The published README is `web/README.md` ("Not published yet — build from this
-  repository" will need updating once it is live).
+- The published README is `web/README.md`; its install section is the npm
+  install line, with building from the repository as the alternative.
 - Bump `version` in `web/package.json` for every publish; never reuse a version.
 - npm does not allow unpublishing after 72 hours, and never allows reusing a
   version number. Use `npm deprecate tinyobj@<version> "<reason>"` instead of

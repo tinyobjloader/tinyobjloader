@@ -27,6 +27,7 @@ We recommend using the `release` (main) branch. It contains the v2.0 release can
 
 ## What's new
 
+* 6 Dec, 2026 : The Python binding is rewritten as a C11 extension on top of `tiny_obj_c` (stable ABI, free-threaded wheels, numpy optional, streaming `iter_load` for files larger than memory). The pybind11 `ObjReader` API is replaced; see [python/README.md](python/README.md#migrating-from-the-pybind11-binding-200rc13-and-earlier).
 * 19 Jun, 2026 : Added a pure **C11** loader `tiny_obj_c` with its own robust polygon tessellation library `tobj_tess`. Dual float/double precision, freestanding-capable (no libc dependency in the core), line/point/free-form primitives, and optional multithreading/SIMD/mmap (see [Pure C11 loader](#pure-c11-loader-tiny_obj_c)).
 * 22 May, 2026 : Added an optimized in-header loader `LoadObjOpt` with optional multithreading/SIMD (see [Optimized loader](#optimized-loader)).
 * 29 Jul, 2021 : Added Mapbox's earcut for robust triangulation. Also fixes triangulation bug(still there is some issue in built-in triangulation algorithm: https://github.com/tinyobjloader/tinyobjloader/issues/319).
@@ -504,14 +505,18 @@ It is the default wasm configuration (scalar, single-threaded, libc-backed; no
 `TOBJ_ENABLE_*` macros), and `.mtl` sidecars are resolved through
 `tobj_load_config.mtl_resolver` instead of file I/O. See
 [web/README.md](web/README.md) for the JavaScript API, the raw ABI and packaging
-details. Nothing is published to npm yet; `npm pack` inside `web/` produces the
-tarball. The release procedure is in [web/PUBLISHING.md](web/PUBLISHING.md).
+details. The package is published to npm as
+[`tinyobj`](https://www.npmjs.com/package/tinyobj); `npm pack` inside `web/`
+produces the tarball. Release procedure: [doc/releasing.md](doc/releasing.md#npm-tinyobj).
 
 ## Python binding
 
 ```
-$ python -m pip install tinyobjloader
+$ python -m pip install --pre tinyobjloader
 ```
+
+(`--pre` is needed while 2.0 is a release candidate; otherwise pip installs the
+old `0.1` release.)
 
 The binding wraps the pure-C11 loader with the CPython C API. It targets the
 stable ABI (Python 3.11+), ships free-threaded (`cp314t`) wheels, and
@@ -541,116 +546,13 @@ print(tobj.write_obj(scene)[:200])
 The full API (including MaterialX-in-MTL, skeletons and the `.obj` writer) is
 documented in [python/README.md](python/README.md).
 
-### CI + PyPI upload
-
-The version lives in `pyproject.toml` (`2.0.0rc15`). cibuildwheel builds
-`cp311-abi3` wheels (covering Python 3.11+), plus free-threaded
-`cp314t` wheels, and publishes them with trusted publishing
-(OIDC, no tokens) when a `v*` tag is pushed.
-
-#### How to bump version (For developer)
-
-* Bump `version` in `pyproject.toml`.
-* Commit and push `release`. Confirm C.I. build is OK.
-* Create tag starting with `v` (e.g. `v2.0.0-rc.16`) and `git push origin <tag>`.
-  * `python.yml` builds the wheels and uploads them to PyPI.
-
 ## Developer guide
 
-### Release trains
-
-This repository publishes two independent things, and each has its own version
-number and its own tag namespace. Do not mix them.
-
-| | C++ library / PyPI | npm package (`web/`) |
-| --- | --- | --- |
-| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / `pyproject.toml` (PyPI) | `web/package.json` |
-| Tag pattern | `v*` (e.g. `v3.1.0`) | `npm-v*` (e.g. `npm-v2.0.0-rc.13`) |
-| Workflow | `unit.yml`, `python.yml` | `npm-publish.yml` |
-| Current version | `2.0.0-rc.13` (C++), `2.0.0rc15` (PyPI) | `2.0.0-rc.13` |
-
-The `npm-` prefix is not cosmetic. The repository already has ~93 `v*` tags, and
-those versions do not track the npm package version. An npm workflow triggered on
-`v*` would fire on every C++/PyPI release and fail its version check, so
-`npm-publish.yml` deliberately listens on `npm-v*` only.
-
-For the C++/PyPI procedure see [CI + PyPI upload](#ci--pypi-upload) above.
-
-### Tagging an npm release
-
-`npm-publish.yml` runs **only** on a tag push — there is no `workflow_dispatch`
-and no branch trigger, so a tagged commit is the only way to stage a release. It
-stages the package with [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers)
-(OIDC, no tokens); a maintainer then approves it with 2FA before it becomes
-installable. Full details: [web/PUBLISHING.md](web/PUBLISHING.md).
-
-1. Bump `version` in `web/package.json`. It must be a version npm has never seen
-   for `tinyobj`. Keep `TINYOBJLOADER_VERSION` in `CMakeLists.txt` in sync if the
-   C++ release should carry the same number.
-
-2. Run the checks locally; the workflow repeats them, but a failing tag is noise:
-
-   ```sh
-   cd web
-   npm run test:native      # native cc build of the shim
-   ./build.sh               # requires emcc in PATH
-   npm test                 # node, against the built wasm
-   npm pack --dry-run       # expect exactly 7 files
-   ```
-
-3. Commit and push the version bump to the branch that will be released.
-
-4. Create a tag that matches `web/package.json` **exactly** — an `npm-v` prefix
-   followed by the version string, with no extra `v`:
-
-   ```sh
-   version=$(node -p "require('./web/package.json').version")   # e.g. 2.0.0-rc.13
-   git tag -a "npm-v$version" -m "tinyobj npm $version"
-   ```
-
-   The workflow fails with a version-mismatch error if the tag and
-   `web/package.json` disagree, so deriving the tag from the file avoids typos.
-
-5. Push the tag. This is what triggers the workflow:
-
-   ```sh
-   git push origin "npm-v$version"
-   ```
-
-   Avoid `git push --tags` here: that would push any local `v*` tag and trigger
-   the C++/PyPI release train as well.
-
-6. Watch the run, then approve the staged package. Nothing is public until this
-   step is done:
-
-   ```sh
-   npm stage list tinyobj
-   npm stage approve <stage-id>      # prompts for 2FA
-   ```
-
-   You can also review and approve under **Staged Packages** on npmjs.com.
-
-Dist-tags are derived from the version, not chosen by hand:
-
-* prerelease (`2.0.0-rc.13`) → `next`, so the RC never becomes the default that
-  `npm install tinyobj` resolves to;
-* stable (`2.0.0`) → `latest`.
-
-To promote an already-approved prerelease to the default install tag later:
-
-```sh
-npm dist-tag add tinyobj@2.0.0-rc.13 latest
-```
-
-Notes for maintainers:
-
-* `.github/workflows/wasm-package.yml` builds and tests `web/` on every push and
-  pull request, so a broken module is caught before it is tagged.
-* The npm trusted-publisher configuration (package **Settings → Trusted
-  publishing**) must name workflow filename `npm-publish.yml` exactly, and the
-  first publish must succeed within 2 days of saving it.
-* npm cannot unpublish after 72 hours and never allows reusing a version number.
-  Use `npm deprecate tinyobj@<version> "<reason>"` rather than deleting.
+* [doc/ci.md](doc/ci.md): what each GitHub Actions workflow runs and how to
+  reproduce it locally.
+* [doc/releasing.md](doc/releasing.md): versioning and release procedures for
+  the C++/PyPI (`v*` tags) and npm (`npm-v*` tags) trains.
+* [AGENTS.md](AGENTS.md): conventions and the mandatory pre-push checklist.
 
 ## Tests
 

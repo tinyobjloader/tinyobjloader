@@ -14,8 +14,11 @@ built directly on the pure-C11 loader with the CPython C API.
   canonical `.obj` writer ship in the same module.
 
 ```bash
-python -m pip install tinyobjloader            # add [numpy] to pull numpy in
+python -m pip install --pre tinyobjloader      # add [numpy] to pull numpy in
 ```
+
+2.0 is still a release candidate, so `--pre` (or an exact version pin) is
+needed; without it pip picks the last stable release, the unrelated `0.1`.
 
 ## Quick start
 
