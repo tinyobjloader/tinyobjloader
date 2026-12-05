@@ -177,21 +177,48 @@ static PyObject *tobj_py_float(double v) { return PyFloat_FromDouble(v); }
 static PyObject *tobj_py_int(long long v) { return PyLong_FromLongLong(v); }
 static PyObject *tobj_py_bool(int v) { return PyBool_FromLong(v != 0); }
 
-/* Raise the module's LoadError with the loader's message, if any. */
+/* Raise the module's LoadError with the loader's message, trimmed, and an
+ * optional context (the file being loaded). */
 static PyObject *tobj_py_raise_load(PyObject *module, tobj_result r,
-                                    const tobj_diag *diag) {
+                                    const tobj_diag *diag,
+                                    const char *context) {
   PyObject *exc = PyObject_GetAttrString(module, "LoadError");
-  const char *text = "";
-  if (diag && diag->err && diag->err_len) text = diag->err;
+  PyObject *detail = NULL, *message = NULL;
+  const char *text = NULL;
+  size_t len = 0;
+
+  if (diag && diag->err && diag->err_len) {
+    text = diag->err;
+    len = diag->err_len;
+    while (len && (text[len - 1] == '\n' || text[len - 1] == '\r' ||
+                   text[len - 1] == ' ' || text[len - 1] == '\t'))
+      len--;
+  }
   if (!exc) {
     PyErr_Clear();
     exc = PyExc_RuntimeError;
     Py_INCREF(exc);
   }
-  if (text[0])
-    PyErr_Format(exc, "%s: %s", tobj_result_string(r), text);
+  if (len)
+    detail = PyUnicode_FromStringAndSize(text, (Py_ssize_t)len);
   else
-    PyErr_Format(exc, "%s", tobj_result_string(r));
+    detail = PyUnicode_FromString(tobj_result_string(r));
+  if (!detail) goto done;
+  if (len && context)
+    message = PyUnicode_FromFormat("%s: %U (while loading '%s')",
+                                   tobj_result_string(r), detail, context);
+  else if (len)
+    message = PyUnicode_FromFormat("%s: %U", tobj_result_string(r), detail);
+  else if (context)
+    message = PyUnicode_FromFormat("%s (while loading '%s')",
+                                   tobj_result_string(r), context);
+  else
+    message = PyUnicode_FromString(tobj_result_string(r));
+  if (message) PyErr_SetObject(exc, message);
+
+done:
+  Py_XDECREF(message);
+  Py_XDECREF(detail);
   Py_DECREF(exc);
   return NULL;
 }
@@ -1125,7 +1152,6 @@ static int tobj_py_module_exec(PyObject *module) {
   if (PyModule_AddFunctions(module, tobj_py_methods) < 0) return -1;
   if (PyModule_AddStringConstant(module, "__version__", TOBJ_PY_VERSION) < 0)
     return -1;
-  if (PyModule_AddStringConstant(module, "precision", "f32/f64") < 0) return -1;
 
   buffer_type = PyType_FromSpec(&tobj_py_buffer_spec);
   if (!buffer_type) return -1;
@@ -1134,7 +1160,7 @@ static int tobj_py_module_exec(PyObject *module) {
     return -1;
   }
 
-  exc = PyErr_NewException("tinyobjloader._core.LoadError", PyExc_Exception, NULL);
+  exc = PyErr_NewException("tinyobjloader.LoadError", PyExc_Exception, NULL);
   if (!exc) return -1;
   if (PyModule_AddObject(module, "LoadError", exc) < 0) {
     Py_DECREF(exc);

@@ -1,7 +1,6 @@
 """Material fields: classic, PBR, texture options, extensions."""
 
 import pytest
-
 import tinyobjloader as tobj
 
 from ._util import MODELS

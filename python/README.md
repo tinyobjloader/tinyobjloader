@@ -45,11 +45,13 @@ with open("model.obj", "rb") as f:
     obj = f.read()
 mtl = {"model.mtl": open("model.mtl", "rb").read()}
 scene = tobj.load_obj_from_memory(obj, mtl=mtl)
+
+materials = tobj.parse_mtl("model.mtl")      # a path-like object is accepted
 ```
 
-`mtl` accepts a single bytes-like blob, a mapping of `name -> bytes`, or a
-sequence of `(name, bytes)` pairs. Names are matched case-insensitively against
-the `mtllib` line's basename.
+`mtl` accepts a single blob, a mapping of `name -> contents`, or a sequence of
+`(name, contents)` pairs; contents may be bytes or `str` (encoded as UTF-8).
+Names are matched case-insensitively against the `mtllib` line's basename.
 
 ## Numbers, arrays and lifetimes
 
@@ -60,7 +62,8 @@ Every array is a **read-only zero-copy view** of the loaded scene:
 
 * with numpy installed: a `numpy.ndarray` (`float32`/`float64`, `int32`,
   `uint32`);
-* without numpy: a one- or two-dimensional `memoryview`.
+* without numpy: a one- or two-dimensional `memoryview` (empty arrays are
+  one-dimensional, since CPython cannot cast a zero-length view to a 2-D shape).
 
 Views keep the loaded scene alive. `ObjScene.close()` only drops the scene's own
 reference, so arrays you are still holding remain valid. Arrays are read-only by
@@ -76,11 +79,12 @@ design; copy them (e.g. `np.array(view)`) before mutating.
 | `vertex_color` | `True` | store per-vertex RGB when present |
 | `vertex_color_fallback` | `True` | fill vertices without color as white |
 | `parse_freeform` | `False` | parse and retain `curv`/`surf`/... records |
-| `num_threads` | `0` | worker threads (only in multithreaded builds) |
+| `num_threads` | `0` | `0` keeps the single-threaded verified core; `-1` uses all cores, `N` uses N threads (wheels include the threaded prepass) |
 | `max_vertices`, `max_indices`, `max_faces`, `max_face_arity`, `max_materials`, `max_shapes`, `max_line_bytes`, `max_input_bytes` | `0` | hard caps; `0` selects the loader default |
 
-Errors raise `tinyobjloader.LoadError` with the loader's message; non-fatal
-issues land in `scene.warnings`.
+Errors raise `tinyobjloader.LoadError` with the loader's message; file loads
+include the path (`I/O error (while loading 'model.obj')`), and non-fatal issues
+land in `scene.warnings`.
 
 ## Extensions
 
@@ -133,6 +137,30 @@ text = tobj.write_obj(scene)     # bytes, canonical Wavefront .obj
 
 Only mesh topology is written (`v`, `vt`, `vn`, `g`, `usemtl`, `s`, `f`, plus
 per-shape `t` lines); `.mtl` files, polylines and free-form geometry are not.
+
+## Performance
+
+Wheels are built with the loader's file features enabled:
+
+* **mmap** file loads map the `.obj` instead of copying it into the heap, which
+  lowers peak memory for large scenes (POSIX; Windows falls back to stdio);
+* **SIMD** newline scanning (x86 SSE2/AVX2, AArch64 NEON, scalar elsewhere);
+* the **threaded prepass** is compiled in and stays opt-in at run time:
+  `num_threads=0` (default) is the single-threaded verified core,
+  `num_threads=-1` uses all cores and `N` uses N threads. The threaded path
+  uses the legacy dispatcher: it is several times faster on large files but
+  uses a little more memory.
+
+A ~1M-triangle benchmark is included; it generates its fixture outside the
+repository on first run (20 MB at `--resolution 708`):
+
+```bash
+python tests/python/benchmarks/bench_load.py
+python tests/python/benchmarks/bench_load.py --resolution 1000 --num-threads -1
+```
+
+It reports file/memory load times, peak RSS, and array access throughput.
+`TINYOBJ_BENCH=1 pytest -q -s` runs the same load benchmark as a test.
 
 ## Free-threaded Python
 

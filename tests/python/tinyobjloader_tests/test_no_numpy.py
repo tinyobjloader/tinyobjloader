@@ -7,7 +7,6 @@ venv without numpy so the zero-dependency path is actually exercised.
 import importlib.util
 
 import pytest
-
 import tinyobjloader as tobj
 
 from ._util import MODELS, flat
@@ -45,11 +44,23 @@ def test_lengths():
     assert len(shape.mesh.indices) == 10
 
 
-def test_tessellate_rejects_wrong_precision():
+def test_empty_views_keep_their_numeric_format():
+    scene = tobj.load_obj(str(MODELS / "cube.obj"))
+    assert scene.attrib.normals.format == "f"
+    assert scene.attrib.normals.itemsize == 4
+    assert len(scene.attrib.normals) == 0
+    wide = tobj.load_obj(str(MODELS / "cube.obj"), precision=64)
+    assert wide.attrib.normals.format == "d"
+
+
+def test_tessellate_converts_precision():
     import array
 
-    with pytest.raises(TypeError):
-        tobj.tessellate(array.array("f", [0, 0, 0, 1, 0, 0, 0, 1, 0]), precision=64)
+    result = tobj.tessellate(
+        array.array("f", [0, 0, 0, 1, 0, 0, 0, 1, 0]), precision=64
+    )
+    assert result.ok
+    assert result.indices.format == "I"
 
 
 def test_tessellate_without_numpy():

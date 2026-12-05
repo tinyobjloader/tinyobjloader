@@ -626,7 +626,7 @@ static PyObject *TOBJ_PY_FN(load_from_memory)(PyObject *module, PyObject *args,
   Py_END_ALLOW_THREADS
 
   if (r != TOBJ_OK) {
-    tobj_py_raise_load(module, r, &diag);
+    tobj_py_raise_load(module, r, &diag, NULL);
     goto done;
   }
   if (TOBJ_PY_FN(flatten_skin)(owner) < 0) goto done;
@@ -695,7 +695,7 @@ static PyObject *TOBJ_PY_FN(load_from_file)(PyObject *module, PyObject *args,
   const char *path = NULL;
 
   if (!PyArg_ParseTupleAndKeywords(
-          args, kwds, "O&|pppppiKKKKKKKK:load_from_file_f", kwlist,
+          args, kwds, "O&|ppppiKKKKKKKK:load_from_file_f", kwlist,
           PyUnicode_FSConverter, &path_obj, &opts.triangulate,
           &opts.vertex_color, &opts.vertex_color_fallback,
           &opts.parse_freeform, &opts.num_threads, &opts.max_vertices,
@@ -728,7 +728,7 @@ static PyObject *TOBJ_PY_FN(load_from_file)(PyObject *module, PyObject *args,
 #endif
 
   if (r != TOBJ_OK) {
-    tobj_py_raise_load(module, r, &diag);
+    tobj_py_raise_load(module, r, &diag, path);
     goto done;
   }
   if (TOBJ_PY_FN(flatten_skin)(owner) < 0) goto done;
@@ -785,7 +785,7 @@ static PyObject *TOBJ_PY_FN(parse_mtl)(PyObject *module, PyObject *args) {
   Py_END_ALLOW_THREADS
 
   if (r != TOBJ_OK) {
-    tobj_py_raise_load(module, r, &diag);
+    tobj_py_raise_load(module, r, &diag, NULL);
     goto done;
   }
   result = PyList_New(0);

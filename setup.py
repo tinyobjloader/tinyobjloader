@@ -27,8 +27,21 @@ SOURCES = [
 
 FREE_THREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
 
+# Loader features for the Python wheels:
+#   FILE_IO: load .obj/.mtl straight from disk (with a resolver).
+#   MMAP:    map the file instead of copying it (POSIX; stdio fallback on Windows),
+#            which lowers peak memory for large files.
+#   SIMD:    vectorized newline scanning (x86 SSE2/AVX2, AArch64 NEON; scalar
+#            elsewhere).
+#   MULTITHREADING: compiles the threaded prepass in. It stays opt-in at run
+#            time (num_threads=0 is the default single-threaded verified core);
+#            num_threads=-1/N uses the legacy dispatcher, ~3x faster on large
+#            files at the cost of some extra memory.
 define_macros = [
     ("TOBJ_ENABLE_FILE_IO", "1"),
+    ("TOBJ_ENABLE_MMAP", "1"),
+    ("TOBJ_ENABLE_SIMD", "1"),
+    ("TOBJ_ENABLE_MULTITHREADING", "1"),
     ("TOBJ_PY_VERSION", f'"{VERSION}"'),
 ]
 if FREE_THREADED:
@@ -42,9 +55,12 @@ else:
     py_limited_api = True
 
 if sys.platform == "win32":
+    # The multithreaded prepass uses CreateThread, no extra libraries needed.
     extra_compile_args = ["/std:c11", "/O2"]
+    extra_link_args = []
 else:
-    extra_compile_args = ["-std=c11", "-O2"]
+    extra_compile_args = ["-std=c11", "-O2", "-pthread"]
+    extra_link_args = ["-pthread"]
 
 ext_modules = [
     Extension(
@@ -53,6 +69,7 @@ ext_modules = [
         include_dirs=[".", "python/src"],
         define_macros=define_macros,
         extra_compile_args=extra_compile_args,
+        extra_link_args=extra_link_args,
         language="c",
         py_limited_api=py_limited_api,
     )

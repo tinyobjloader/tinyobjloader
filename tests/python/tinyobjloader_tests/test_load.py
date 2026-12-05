@@ -1,7 +1,6 @@
 """Loading, triangulation and precision tests."""
 
 import pytest
-
 import tinyobjloader as tobj
 
 from ._util import MODELS, flat, rows
@@ -184,3 +183,37 @@ def test_freeform_summary():
 
     plain = tobj.load_obj_from_memory(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     assert plain.shapes[0].freeform is None
+
+
+def _write_grid(path, resolution):
+    with open(path, "w", buffering=1 << 20) as handle:
+        for row in range(resolution):
+            handle.writelines(f"v {column} {row} 0\n" for column in range(resolution))
+        for row in range(resolution - 1):
+            base = row * resolution + 1
+            below = base + resolution
+            for column in range(resolution - 1):
+                a = base + column
+                handle.write(f"f {a} {a + 1} {below + column + 1} {below + column}\n")
+
+
+def test_file_load_options_are_parsed():
+    """Keyword options on the file path must not shift into each other."""
+    scene = tobj.load_obj(str(MODELS / "cube.obj"), triangulate=False)
+    assert scene.shapes
+    for shape in scene.shapes:
+        assert flat(shape.mesh.num_face_vertices) == [4]
+
+    assert len(tobj.load_obj(str(MODELS / "cube.obj"), num_threads=0).shapes) > 0
+    assert len(tobj.load_obj(str(MODELS / "cube.obj"), num_threads=-1).shapes) > 0
+
+
+def test_multithreaded_matches_singlethreaded(tmp_path):
+    path = tmp_path / "grid128.obj"
+    _write_grid(path, 128)
+
+    single = tobj.load_obj(str(path))
+    threaded = tobj.load_obj(str(path), num_threads=-1)
+
+    assert flat(single.attrib.vertices) == flat(threaded.attrib.vertices)
+    assert rows(single.shapes[0].mesh.indices) == rows(threaded.shapes[0].mesh.indices)

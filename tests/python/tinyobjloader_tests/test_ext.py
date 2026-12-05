@@ -3,10 +3,9 @@
 import math
 
 import pytest
-
 import tinyobjloader as tobj
 
-from ._util import MODELS, flat, rows
+from ._util import MODELS, rows
 
 SQUARE = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
 CONCAVE = [

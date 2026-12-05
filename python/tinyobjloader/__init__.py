@@ -13,7 +13,6 @@ Quick start::
         print(shape.name, shape.mesh.indices.shape)
 """
 
-from ._core import LoadError, __version__
 from ._api import (
     Array,
     Attrib,
@@ -32,6 +31,7 @@ from ._api import (
     parse_mtl,
     write_obj,
 )
+from ._core import LoadError, __version__
 from ._ext import (
     MtlxColorSpace,
     MtlxConn,

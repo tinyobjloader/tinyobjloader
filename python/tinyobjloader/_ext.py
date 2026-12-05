@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import array as _array_module
 from dataclasses import dataclass
 
 from . import _core
-from ._api import Array, Mesh, ObjScene, Shape, _U32, _array, _np, _precision_tag
+from ._api import Array, Mesh, ObjScene, Shape, _array, _np, _precision_tag
 
 __all__ = [
     "MtlxColorSpace",
@@ -48,6 +49,9 @@ class TessResult:
     def ok(self) -> bool:
         return self.status in ("ok", "degenerate_besteffort")
 
+    def __repr__(self) -> str:
+        return f"TessResult(num_triangles={self.num_triangles}, status={self.status!r})"
+
 
 def _coerce_points(points, precision):
     if _np is not None:
@@ -62,8 +66,6 @@ def _coerce_points(points, precision):
         view = memoryview(points)
     except TypeError:
         bits = 64 if precision == 64 else 32
-        import array as _array_module
-
         values = []
         for point in points:
             if isinstance(point, (int, float)):
@@ -78,9 +80,14 @@ def _coerce_points(points, precision):
     if precision is None:
         precision = inferred
     if precision != inferred:
-        raise TypeError(
-            f"points buffer is float{inferred * 8}, but precision={precision}"
+        # Match the numpy path, which converts to the requested precision.
+        values = view.tolist()
+        if values and isinstance(values[0], list):
+            values = [value for row in values for value in row]
+        converted = _array_module.array(
+            "d" if precision == 64 else "f", (float(value) for value in values)
         )
+        return memoryview(converted), precision
     return view, precision
 
 
@@ -103,7 +110,7 @@ def tessellate(
         points, normal=normal, assume_convex=assume_convex, force_fan=force_fan
     )
     return TessResult(
-        indices=_array(raw["indices"], _U32, 3),
+        indices=_array(raw["indices"], "I", 3),
         num_triangles=raw["num_triangles"],
         status=raw["status_name"],
     )
@@ -129,6 +136,13 @@ class SubdInfo:
     holes: list[int]
     unknown: list[str]
     canonical: bytes
+
+    def __repr__(self) -> str:
+        return (
+            f"SubdInfo(ok={self.ok}, scheme={self.scheme!r}, "
+            f"creases={len(self.creases)}, corners={len(self.corners)}, "
+            f"holes={len(self.holes)})"
+        )
 
 
 def parse_subd(shape_or_mesh: Shape | Mesh) -> SubdInfo:
@@ -181,6 +195,12 @@ class SkelInfo:
     anim: str | None
     anim_name: str | None
     canonical: bytes
+
+    def __repr__(self) -> str:
+        return (
+            f"SkelInfo(ok={self.ok}, joints={len(self.joints)}, "
+            f"lib={self.lib!r}, anim={self.anim!r})"
+        )
 
 
 def parse_skel(scene: ObjScene) -> SkelInfo:
@@ -259,10 +279,20 @@ class MtlxMaterial:
     colorspaces: list[MtlxColorSpace]
     errors: list[str]
 
+    def __repr__(self) -> str:
+        return (
+            f"MtlxMaterial(name={self.name!r}, ok={self.ok}, "
+            f"nodes={len(self.nodes)}, inputs={len(self.inputs)}, "
+            f"conns={len(self.conns)})"
+        )
+
 
 @dataclass(slots=True)
 class MtlxDoc:
     materials: list[MtlxMaterial]
+
+    def __repr__(self) -> str:
+        return f"MtlxDoc(materials={len(self.materials)})"
 
 
 def _mtlx_material(raw: dict) -> MtlxMaterial:
@@ -274,7 +304,16 @@ def _mtlx_material(raw: dict) -> MtlxMaterial:
         surface=[tuple(pair) for pair in raw["surface"]],
         nodes=[MtlxNode(**node) for node in raw["nodes"]],
         inputs=[MtlxInput(**value) for value in raw["inputs"]],
-        conns=[MtlxConn(**value) for value in raw["conns"]],
+        conns=[
+            MtlxConn(
+                src=value["src"],
+                src_out=value["src_out"] or None,
+                dst=value["dst"],
+                port=value["port"],
+                type=value["type"],
+            )
+            for value in raw["conns"]
+        ],
         includes=list(raw["includes"]),
         colorspaces=[MtlxColorSpace(**value) for value in raw["colorspaces"]],
         errors=list(raw["errors"]),

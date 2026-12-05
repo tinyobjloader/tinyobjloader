@@ -3,7 +3,6 @@
 import array
 
 import pytest
-
 import tinyobjloader as tobj
 from tinyobjloader import _core
 
@@ -25,6 +24,12 @@ def test_max_vertices_limit():
 def test_max_input_bytes_limit():
     with pytest.raises(tobj.LoadError, match="limit exceeded"):
         tobj.load_obj_from_memory(MINIMAL, max_input_bytes=4)
+
+
+def test_file_load_limits():
+    for option in ({"max_vertices": 1}, {"max_input_bytes": 4}):
+        with pytest.raises(tobj.LoadError, match="limit exceeded"):
+            tobj.load_obj(str(MODELS / "cube.obj"), **option)
 
 
 def test_malformed_input_is_reported():
