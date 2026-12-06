@@ -487,6 +487,7 @@ static void token(phys_writer *w, const char *s) {
 }
 
 size_t tobj_phys_write(const tobj_phys_scene *s,char *buf,size_t cap) {
+  if (buf && cap) buf[0]=0;
   if (!s || !s->storage) return 0;
   phys_writer w={buf,cap,0};
   append(&w,"phys_version 1\n",15);

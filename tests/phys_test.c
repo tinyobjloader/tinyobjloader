@@ -188,6 +188,9 @@ int main(int argc,char **argv) {
   char small[8];
   memset(small,'x',sizeof small);
   assert(tobj_phys_write(&one,small,sizeof small)==n && small[7]==0);
+  tobj_phys_scene empty={0};
+  small[0]='x';
+  assert(tobj_phys_write(&empty,small,sizeof small)==0 && small[0]==0);
   free(canonical);
   tobj_phys_free(&one);
   tobj_phys_free(&two);
