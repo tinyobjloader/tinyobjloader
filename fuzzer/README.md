@@ -60,3 +60,16 @@ $ clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I.. \
     fuzz_tobj_mtlx.c ../tobj_mtlx.c -o fuzz_tobj_mtlx
 $ mkdir -p work && ./fuzz_tobj_mtlx work corpus/mtlx
 ```
+
+## Physics sidecar
+
+`fuzz_tobj_phys.c` fuzzes `tobj_phys.c`: the input is parsed as a `.phys`
+document and as an OBJ, mesh bindings are validated against the input itself,
+and the canonical writer must be a fixed point. Seeds are in `corpus/phys/`.
+
+```
+$ clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I.. \
+    fuzz_tobj_phys.c ../tobj_phys.c ../tiny_obj_c.c ../tobj_tess.c -lm \
+    -o fuzz_tobj_phys
+$ mkdir -p work && ./fuzz_tobj_phys work corpus/phys
+```

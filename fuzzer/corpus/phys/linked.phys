@@ -1,0 +1,3 @@
+phys_version 1
+phys_gravity 0 0 -9.81
+phys_collider floor - - triangle - ground

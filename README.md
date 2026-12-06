@@ -89,6 +89,7 @@ The pure C11 loader additionally supports points (`p`) and free-form geometry
 * MaterialX node graphs in .MTL (`mtlx_*` lines; connections are `@node` input values), with a Lean 4 specification. Please see [mtlx-mtl.md](mtlx-mtl.md) for details.
 * Subdivision-surface tags (OpenSubdiv's `t` lines: scheme, boundary rules, creases, corners, holes), checked against the mesh by `tobj_subd`, with a Lean 4 specification. Please see [subd-obj.md](subd-obj.md) for details.
 * Skeletons for the `vw` skin weights (`skel_joint`, `skel_rest`, and `skel_lib`/`skel_anim` sidecar files such as .fbx), checked by `tobj_skel`, with a Lean 4 specification. Please see [skel-obj.md](skel-obj.md) for details.
+* Rigid-body physics via `physlib` or inline `phys_*` records, with an opt-in C11 reader and offline USD Physics, URDF, and MJCF importers. See [phys-obj.md](phys-obj.md).
 * Texture options
 * Unknown material attributes are returned as key-value(value is string) map.
 

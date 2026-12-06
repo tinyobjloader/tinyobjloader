@@ -1,0 +1,12 @@
+phys_version 1
+phys_body a dynamic 0 0 1 1 0 0 0
+phys_mass a 1 0 0 0 1 1 1 0 0 0
+phys_body b static 0 0 0 1 0 0 0
+phys_joint j b a revolute 0 0 0 1 0 0 0 0 0 0 1 0 0 0
+phys_joint k a - revolute 0 0 0 1 0 0 0 0 0 0 1 0 0 0
+phys_limit j -1 1 - 2
+phys_drive d j 1 0 1 0.5 - - -3 3
+phys_mimic k j 2 0.25
+phys_collider c a - capsule 0 0 0 1 0 0 0 0.1 2
+phys_collider g - - plane 0 0 0 1 0 0 0
+phys_pair g c exclude

@@ -1,0 +1,12 @@
+<mujoco model="fixture">
+  <compiler angle="radian"/>
+  <worldbody>
+    <geom type="plane" size="1 1 0.1"/>
+    <body name="arm">
+      <joint name="hinge" axis="1 0 0" range="0 2" ref="1"/>
+      <inertial pos="0 0 0" mass="2" diaginertia="1 1 1"/>
+      <geom type="sphere" size="0.5"/>
+    </body>
+  </worldbody>
+  <actuator><motor joint="hinge" gear="2" ctrllimited="true" ctrlrange="-1 1"/></actuator>
+</mujoco>
