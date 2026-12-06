@@ -83,7 +83,8 @@ int main(int argc,char **argv) {
     "phys_limit hinge - 1 - 4\n"
     "phys_body arm dynamic 0 0 0 1 0 0 0\n"
     "phys_mass arm 1 0 0 0 1 1 1 0 0 0\n"
-    "phys_gravity 0 0 -9.81 # SI\n";
+    "phys_gravity 0 0 -9.81 # SI\n"
+    "phys_material m 1. .5 0e0\n";
   tobj_phys_scene one={0}, two={0};
   tobj_phys_error err={0};
   assert(tobj_phys_parse(&one,doc,sizeof doc-1,"test.phys",NULL,&err)==TOBJ_OK);
@@ -128,5 +129,92 @@ int main(int argc,char **argv) {
   assert(tobj_phys_parse(&one,doc,sizeof doc-1,"test.phys",&limited,&err)==TOBJ_ERR_ALLOC);
   assert(!one.storage);
   assert(check_file("phys/linked.obj",0)==0);
+
+  /* Physics limits do not apply to geometry lines of the hosting OBJ. */
+  size_t big=8000;
+  char *wide=malloc(big+64);
+  assert(wide);
+  strcpy(wide,"phys_version 1\nf");
+  size_t w=strlen(wide);
+  while (w<big) { wide[w++]=' '; wide[w++]='1'; }
+  memcpy(wide+w,"\nphys_gravity 0 0 -1\n",22);
+  w+=21;
+  assert(tobj_phys_parse_obj(&one,wide,w,"wide.obj",NULL,&err)==TOBJ_OK);
+  assert(one.count==1);
+  tobj_phys_free(&one);
+  wide[16]=0;
+  assert(tobj_phys_parse_obj(&one,wide,w,"wide.obj",NULL,&err)==TOBJ_OK);
+  tobj_phys_free(&one);
+  free(wide);
+
+  static const char every[]=
+    "phys_version 1\n"
+    "phys_filter listed\n"
+    "phys_material rubber 0.9 0.75 0.5\n"
+    "phys_body base static 0 0 0 1 0 0 0\n"
+    "phys_body a dynamic 0 0 1 1 0 0 0\n"
+    "phys_body b kinematic 0 0 2 0.5 0.5 0.5 0.5\n"
+    "phys_mass a 2.5 0 0 0.1 1 2 2.5 0 0 0\n"
+    "phys_collider c_box a rubber box 0 0 0 1 0 0 0 1 2 3\n"
+    "phys_collider c_cap b - capsule 0 0 0 1 0 0 0 0.25 1\n"
+    "phys_collider c_cyl b - cylinder 0 0 0 1 0 0 0 0.25 1e-3\n"
+    "phys_collider c_ground base - plane 0 0 0 1 0 0 0\n"
+    "phys_joint j1 base a revolute 0 0 0 1 0 0 0 0 0 0 1 0 0 0\n"
+    "phys_joint j2 a b revolute 0 0 0 1 0 0 0 0 0 0 1 0 0 0\n"
+    "phys_joint rope - b distance 0 0 0 1 0 0 0 0 0 0 1 0 0 0\n"
+    "phys_joint ball a - spherical 0 0 0 1 0 0 0 0 0 0 1 0 0 0\n"
+    "phys_limit rope 0 2 - -\n"
+    "phys_limit j1 -1.5 1.5 10 -\n"
+    "phys_joint_dynamics j1 0.1 0 0 0\n"
+    "phys_drive d1 j1 1 0 100 10 -1 1 - -\n"
+    "phys_mimic j2 j1 -1 0.5\n"
+    "phys_pair c_cap c_box allow\n"
+    "phys_pair c_ground c_cyl exclude\n";
+  assert(tobj_phys_parse(&one,every,sizeof every-1,"every.phys",NULL,&err)==TOBJ_OK);
+  n=tobj_phys_write(&one,NULL,0);
+  canonical=malloc(n+1);
+  assert(canonical && tobj_phys_write(&one,canonical,n+1)==n);
+  assert(strstr(canonical,"phys_pair c_box c_cap allow\n"));
+  assert(strstr(canonical,"phys_drive d1 j1 1 0 100 10 -1 1 - -\n"));
+  assert(strstr(canonical,"phys_collider c_cyl b - cylinder 0 0 0 1 0 0 0 0.25 0.001\n"));
+  assert(tobj_phys_parse(&two,canonical,n,"every.phys",NULL,&err)==TOBJ_OK);
+  assert(two.count==one.count);
+  for (size_t i=0;i<one.count;++i)
+    if (one.records[i].kind==TOBJ_PHYS_MIMIC)
+      assert(one.records[one.records[i].refs[1]].kind==TOBJ_PHYS_JOINT &&
+             !strcmp(one.records[one.records[i].refs[1]].id,"j1"));
+  char small[8];
+  memset(small,'x',sizeof small);
+  assert(tobj_phys_write(&one,small,sizeof small)==n && small[7]==0);
+  free(canonical);
+  tobj_phys_free(&one);
+  tobj_phys_free(&two);
+
+  static const struct { const char *doc, *message; } rejected[]={
+    {"phys_version 1\nphys_collider c - - sphere 0 0 0 1 0 0 0 1\n"
+     "phys_collider c - - sphere 0 0 0 1 0 0 0 1\n","duplicate physics record"},
+    {"phys_version 1\nphys_body a static 0 0 0 1 0 0 0\n"
+     "phys_joint j a - revolute 0 0 0 1 0 0 0 0 0 0 1 0 0 0\n"
+     "phys_mimic j j 1 0\n","cyclic mimic relationship"},
+    {"phys_version 1\nphys_body a static 0 0 0 1 0 0 0\n"
+     "phys_joint j a - fixed 0 0 0 1 0 0 0 0 0 0 1 0 0 0\n"
+     "phys_limit j 0 1 - -\n","record does not apply to this joint type"},
+    {"phys_version 1\nphys_collider c ghost - sphere 0 0 0 1 0 0 0 1\n",
+     "missing or invalid physics reference"},
+    {"phys_version 1\nphys_body a static 0 0 0 1 0 0 1\n",NULL},
+    {"phys_version 1\nphys_body a dynamic 0 0 0 1 0 0 0\n"
+     "phys_mass a 1 0 0 0 1 1 3 0 0 0\n",NULL},
+    {"phys_version 1\nphys_collider c bad/name - sphere 0 0 0 1 0 0 0 1\n",NULL},
+    {"phys_version 1\nphys_gravity 0 0 1e400\n",NULL},
+    {"phys_version 1\nphys_gravity 0 0 1e\n",NULL},
+    {"phys_version 1\nphys_gravity 0 0 .\n",NULL},
+    {"phys_version 1\nphys_collider c - - triangle ../x.obj o\n",NULL},
+  };
+  for (size_t i=0;i<sizeof rejected/sizeof *rejected;++i) {
+    assert(tobj_phys_parse(&one,rejected[i].doc,strlen(rejected[i].doc),"bad.phys",
+                           NULL,&err)!=TOBJ_OK);
+    assert(!one.storage);
+    if (rejected[i].message) assert(!strcmp(err.message,rejected[i].message));
+  }
   return 0;
 }

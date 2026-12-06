@@ -1,7 +1,10 @@
 #include "tobj_phys.h"
-#include "tobj_write_real.inc"
+#include "tobj_read_real.inc"
 
-#include <locale.h>
+#ifdef TOBJ_NO_LIBC
+#error "tobj_phys requires a hosted libc"
+#endif
+
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +47,8 @@ static int ident(const char *s) {
   return 1;
 }
 
+static int ref_ok(const char *s) { return !strcmp(s, "-") || ident(s); }
+
 static int path_ok(const char *s) {
   if (!*s || *s == '/' || !strcmp(s, "-")) return 0;
   const char *start = s;
@@ -59,46 +64,27 @@ static int path_ok(const char *s) {
   }
 }
 
-static int digit(char c) { return c >= '0' && c <= '9'; }
+static int relevant(const char *s, size_t n) {
+  size_t i=0;
+  while (i<n && blank((unsigned char)s[i])) ++i;
+  if (n-i<5 || memcmp(s+i,"phys",4)) return 0;
+  if (s[i+4]=='_') return 1;
+  return n-i>=7 && !memcmp(s+i+4,"lib",3) &&
+      (n-i==7 || blank((unsigned char)s[i+7]) || s[i+7]=='\r' || s[i+7]=='#');
+}
 
 static int number(const char *s, double *out) {
-  const char *p=s;
-  if (*p=='+' || *p=='-') ++p;
-  const char *integral=p;
-  while (digit(*p)) ++p;
-  int digits=p!=integral;
-  const char *point=NULL;
-  if (*p=='.') {
-    point=p++;
-    const char *fractional=p;
-    while (digit(*p)) ++p;
-    digits|=p!=fractional;
-  }
-  if (!digits) return 0;
-  if (*p=='e' || *p=='E') {
-    ++p;
-    if (*p=='+' || *p=='-') ++p;
-    if (!digit(*p)) return 0;
-    while (digit(*p)) ++p;
-  }
-  if (*p) return 0;
-  char localized[4096];
-  if (point) {
-    const char *separator=localeconv()->decimal_point;
-    if (strcmp(separator,".")) {
-      size_t head=(size_t)(point-s), mid=strlen(separator), tail=strlen(point+1)+1;
-      if (head>=sizeof localized || mid>=sizeof localized-head ||
-          tail>sizeof localized-head-mid) return 0;
-      memcpy(localized,s,head);
-      memcpy(localized+head,separator,mid);
-      memcpy(localized+head+mid,point+1,tail);
-      s=localized;
-    }
-  }
-  char *end;
-  *out=strtod(s,&end);
-  if (*out==0) *out=0;
-  return end!=s && !*end && isfinite(*out);
+  const char *p = s;
+  int neg = *p == '-';
+  if (*p == '+' || *p == '-') ++p;
+  size_t len = strlen(p), end = 0;
+  uint64_t bits;
+  if (tobj_parse_real_bits((const uint8_t *)p, 0, len, neg, &end, &bits) != 1 ||
+      end != len)
+    return 0;
+  if (!(bits << 1)) bits = 0;
+  memcpy(out, &bits, sizeof bits);
+  return isfinite(*out);
 }
 
 static int nums(tobj_phys_record *r, char *const *tokens,
@@ -158,6 +144,7 @@ static int parse_record(tobj_phys_record *r, char **t, size_t n) {
     case TOBJ_PHYS_COLLIDER: {
       if (n < 4) return 0;
       r->names[0] = t[1]; r->names[1] = t[2]; r->mode = t[3];
+      if (!ref_ok(t[1]) || !ref_ok(t[2])) return 0;
       if (mode_is(t[3], "triangle", "hull")) {
         if (n != 6) return 0;
         r->names[2] = t[4]; r->names[3] = t[5];
@@ -178,7 +165,8 @@ static int parse_record(tobj_phys_record *r, char **t, size_t n) {
     case TOBJ_PHYS_JOINT:
       if (n != 18) return 0;
       r->names[0] = t[1]; r->names[1] = t[2]; r->mode = t[3];
-      return (mode_is(t[3], "fixed", "free") ||
+      return ref_ok(t[1]) && ref_ok(t[2]) &&
+          (mode_is(t[3], "fixed", "free") ||
           mode_is(t[3], "revolute", "prismatic") ||
           mode_is(t[3], "spherical", "distance")) &&
           nums(r,t+4,0,14,0) && quat(v+3) && quat(v+10);
@@ -188,12 +176,12 @@ static int parse_record(tobj_phys_record *r, char **t, size_t n) {
     case TOBJ_PHYS_JOINT_DYNAMICS:
       return n == 5 && nums(r,t+1,0,4,0) && v[0]>=0 && v[1]>=0 && v[2]>=0;
     case TOBJ_PHYS_DRIVE:
-      return n == 10 && (r->names[0] = t[1]) &&
+      return n == 10 && ident(r->names[0] = t[1]) &&
           nums(r,t+2,0,8,240) && v[2]>=0 && v[3]>=0 &&
           ((r->present & 48) != 48 || v[4]<=v[5]) &&
           ((r->present & 192) != 192 || v[6]<=v[7]);
     case TOBJ_PHYS_MIMIC:
-      return n == 4 && (r->names[0] = t[1]) && nums(r,t+2,0,2,0);
+      return n == 4 && ident(r->names[0] = t[1]) && nums(r,t+2,0,2,0);
     case TOBJ_PHYS_PAIR:
       return n == 3 && ident(r->names[0] = t[1]) && strcmp(t[0],t[1]) &&
           mode_is(r->mode = t[2], "allow", "exclude");
@@ -231,52 +219,58 @@ static int reference(tobj_phys_record *r, size_t n, tobj_phys_record *p,
   return p->refs[slot] != ABSENT;
 }
 
-static int validate(tobj_phys_scene *s, tobj_phys_record *r, size_t *line) {
+static const char *const DUPLICATE="duplicate physics record";
+static const char *const MISSING="missing or invalid physics reference";
+static const char *const JOINT_TYPE="record does not apply to this joint type";
+static const char *const CYCLE="cyclic mimic relationship";
+
+static const char *validate(tobj_phys_scene *s, tobj_phys_record *r, size_t *line) {
   size_t n = s->count;
   qsort(r,n,sizeof *r,record_cmp);
   for (size_t i=0; i<n; ++i) {
     tobj_phys_record *p = r+i;
     *line = p->line;
-    if (i && !record_cmp(r+i-1,p)) return 0;
+    if (i && !record_cmp(r+i-1,p)) return DUPLICATE;
     switch (p->kind) {
       case TOBJ_PHYS_BODY:
         if (!strcmp(p->mode,"dynamic") &&
-            lookup(r,n,TOBJ_PHYS_MASS,p->id)==ABSENT) return 0;
+            lookup(r,n,TOBJ_PHYS_MASS,p->id)==ABSENT) return MISSING;
         break;
       case TOBJ_PHYS_MASS:
-        if (!reference(r,n,p,0,TOBJ_PHYS_BODY,p->id,0)) return 0;
+        if (!reference(r,n,p,0,TOBJ_PHYS_BODY,p->id,0)) return MISSING;
         break;
       case TOBJ_PHYS_COLLIDER:
         if (!reference(r,n,p,0,TOBJ_PHYS_BODY,p->names[0],1) ||
-            !reference(r,n,p,1,TOBJ_PHYS_MATERIAL,p->names[1],1)) return 0;
+            !reference(r,n,p,1,TOBJ_PHYS_MATERIAL,p->names[1],1)) return MISSING;
         if ((!strcmp(p->mode,"plane") && p->refs[0]!=ABSENT &&
              !strcmp(r[p->refs[0]].mode,"dynamic")) ||
-            (p->names[2] && !strcmp(p->names[2],"-") && !s->host)) return 0;
+            (p->names[2] && !strcmp(p->names[2],"-") && !s->host)) return MISSING;
         break;
       case TOBJ_PHYS_JOINT:
         if (!reference(r,n,p,0,TOBJ_PHYS_BODY,p->names[0],1) ||
             !reference(r,n,p,1,TOBJ_PHYS_BODY,p->names[1],1) ||
-            p->refs[0]==p->refs[1]) return 0;
+            p->refs[0]==p->refs[1]) return MISSING;
         break;
       case TOBJ_PHYS_LIMIT:
       case TOBJ_PHYS_JOINT_DYNAMICS:
       case TOBJ_PHYS_MIMIC:
       case TOBJ_PHYS_DRIVE: {
         const char *joint = p->kind==TOBJ_PHYS_DRIVE ? p->names[0] : p->id;
-        if (!reference(r,n,p,0,TOBJ_PHYS_JOINT,joint,0)) return 0;
+        if (!reference(r,n,p,0,TOBJ_PHYS_JOINT,joint,0)) return MISSING;
         const tobj_phys_record *j = r+p->refs[0];
-        if (!scalar(j)) {
-          if (p->kind!=TOBJ_PHYS_LIMIT || strcmp(j->mode,"distance") ||
-              (p->present & 12) || p->values[0]<0 || p->values[1]<0) return 0;
+        if (!scalar(j) &&
+            (p->kind!=TOBJ_PHYS_LIMIT || strcmp(j->mode,"distance") ||
+             (p->present & 12) || p->values[0]<0 || p->values[1]<0))
+          return JOINT_TYPE;
+        if (p->kind==TOBJ_PHYS_MIMIC) {
+          if (!reference(r,n,p,1,TOBJ_PHYS_JOINT,p->names[0],0)) return MISSING;
+          if (strcmp(j->mode,r[p->refs[1]].mode)) return JOINT_TYPE;
         }
-        if (p->kind==TOBJ_PHYS_MIMIC &&
-            (!reference(r,n,p,1,TOBJ_PHYS_JOINT,p->names[0],0) ||
-             strcmp(j->mode,r[p->refs[1]].mode))) return 0;
         break;
       }
       case TOBJ_PHYS_PAIR:
         if (!reference(r,n,p,0,TOBJ_PHYS_COLLIDER,p->id,0) ||
-            !reference(r,n,p,1,TOBJ_PHYS_COLLIDER,p->names[0],0)) return 0;
+            !reference(r,n,p,1,TOBJ_PHYS_COLLIDER,p->names[0],0)) return MISSING;
         break;
       default: break;
     }
@@ -289,7 +283,7 @@ static int validate(tobj_phys_scene *s, tobj_phys_record *r, size_t *line) {
       r[j].refs[2]=1;
       j=lookup(r,n,TOBJ_PHYS_MIMIC,r[j].names[0]);
     }
-    if (j!=ABSENT && r[j].refs[2]==1) { *line=r[j].line; return 0; }
+    if (j!=ABSENT && r[j].refs[2]==1) { *line=r[j].line; return CYCLE; }
     j=i;
     while (j!=ABSENT && r[j].refs[2]==1) {
       r[j].refs[2]=0;
@@ -298,7 +292,7 @@ static int validate(tobj_phys_scene *s, tobj_phys_record *r, size_t *line) {
   }
   for (size_t i=0; i<n; ++i)
     if (r[i].kind==TOBJ_PHYS_MIMIC) r[i].refs[2]=ABSENT;
-  return 1;
+  return NULL;
 }
 
 static tobj_result parse_document(tobj_phys_scene *out, const void *bytes,
@@ -313,54 +307,62 @@ static tobj_result parse_document(tobj_phys_scene *out, const void *bytes,
   size_t max_bytes=cfg && cfg->max_bytes ? cfg->max_bytes : MAX_BYTES;
   size_t max_line=cfg && cfg->max_line ? cfg->max_line : MAX_LINE;
   size_t max_records=cfg && cfg->max_records ? cfg->max_records : MAX_RECORDS;
-  if (len>max_bytes || len==SIZE_MAX)
+  if (!obj && len>max_bytes)
     return error_at(err,TOBJ_ERR_LIMIT_EXCEEDED,source,0,"input limit exceeded");
-  size_t capacity=0;
+  /* In an OBJ only physics lines are copied and limited; geometry is skipped. */
+  size_t capacity=0, text_len=0;
   for (size_t i=0; i<len;) {
-    while (i<len && blank(data[i])) ++i;
-    if (!obj || (len-i>=5 && (!memcmp(data+i,"phys_",5) ||
-                              (len-i>=7 && !memcmp(data+i,"physlib",7)))))
+    size_t start=i;
+    while (i<len && data[i]!='\n') ++i;
+    if (!obj || relevant(data+start,i-start)) {
       ++capacity;
-    while (i<len && data[i++]!='\n') {}
+      text_len+=i-start+1;
+    }
+    if (i<len) ++i;
   }
   if (obj && !capacity) return TOBJ_OK;
+  if (obj && text_len>max_bytes)
+    return error_at(err,TOBJ_ERR_LIMIT_EXCEEDED,source,0,"input limit exceeded");
   /* Bound allocations independently of runs of comments or blank records. */
   if (capacity>max_records) capacity=max_records;
   tobj_allocator a=cfg ? cfg->allocator : (tobj_allocator){0};
   if (!a.alloc && !a.free) a=tobj_default_allocator();
   if (!a.alloc || !a.free) return TOBJ_ERR_INVALID_ARG;
   size_t source_len=strlen(source)+1, host_len=host ? strlen(host)+1 : 0;
-  if (source_len>SIZE_MAX-host_len || len>=SIZE_MAX-source_len-host_len ||
-      capacity>(SIZE_MAX-source_len-host_len-len-1)/sizeof(tobj_phys_record))
+  if (source_len>SIZE_MAX-host_len || text_len>=SIZE_MAX-source_len-host_len ||
+      capacity>(SIZE_MAX-source_len-host_len-text_len-1)/sizeof(tobj_phys_record))
     return TOBJ_ERR_OVERFLOW;
-  size_t size=capacity*sizeof(tobj_phys_record)+len+1+source_len+host_len;
+  size_t size=capacity*sizeof(tobj_phys_record)+text_len+1+source_len+host_len;
   if (a.max_alloc_size && size>a.max_alloc_size) return TOBJ_ERR_LIMIT_EXCEEDED;
   tobj_phys_record *r=a.alloc(a.user_data,size,_Alignof(tobj_phys_record));
   if (!r) return TOBJ_ERR_ALLOC;
   char *text=(char *)(r+capacity);
-  memcpy(text,data,len); text[len]=0;
-  char *source_copy=text+len+1;
+  char *source_copy=text+text_len+1;
   memcpy(source_copy,source,source_len);
   char *host_copy=host ? source_copy+source_len : NULL;
   if (host) memcpy(host_copy,host,host_len);
   tobj_phys_scene s={r,0,source_copy,host_copy,a,r,size};
-  size_t line=0, library_line=0;
+  size_t line=0, library_line=0, used=0;
   int version=0;
   char *library=NULL;
   tobj_result status=TOBJ_ERR_PARSE;
   const char *message="invalid physics record";
   for (size_t pos=0; pos<len;) {
     size_t end=pos;
-    while (end<len && text[end]!='\n') ++end;
+    while (end<len && data[end]!='\n') ++end;
     ++line;
-    if (end-pos>max_line) {
+    size_t start=pos;
+    pos=end+(end<len);
+    if (obj && !relevant(data+start,end-start)) continue;
+    if (end-start>max_line) {
       status=TOBJ_ERR_LIMIT_EXCEEDED; message="line limit exceeded"; goto fail;
     }
-    if (memchr(text+pos,0,end-pos)) { message="embedded NUL"; goto fail; }
-    char *p=text+pos;
-    text[end]=0;
-    if (end>pos && text[end-1]=='\r') text[end-1]=0;
-    pos=end+(end<len);
+    if (memchr(data+start,0,end-start)) { message="embedded NUL"; goto fail; }
+    char *p=text+used;
+    memcpy(p,data+start,end-start);
+    used+=end-start+1;
+    p[end-start]=0;
+    if (end>start && p[end-start-1]=='\r') p[end-start-1]=0;
     char *comment=strchr(p,'#');
     if (comment) *comment=0;
     while (blank(*p)) ++p;
@@ -369,7 +371,6 @@ static tobj_result parse_document(tobj_phys_scene *out, const void *bytes,
     while (*p && !blank(*p)) ++p;
     if (*p) *p++=0;
     int is_library=!strcmp(keyword,"physlib");
-    if (obj && !is_library && strncmp(keyword,"phys_",5)) continue;
     char *tokens[18];
     size_t count=0;
     while (*p) {
@@ -419,6 +420,10 @@ static tobj_result parse_document(tobj_phys_scene *out, const void *bytes,
     tobj_mtl_source input={0};
     status=cfg && cfg->resolve ? cfg->resolve(cfg->user_data,source,library,&input)
                               : TOBJ_ERR_NOT_FOUND;
+    if (status==TOBJ_OK && !input.data && input.len) {
+      if (input.release) input.release(input.release_ud,input.data,input.len);
+      status=TOBJ_ERR_INVALID_ARG;
+    }
     if (status!=TOBJ_OK) {
       line=library_line; message="cannot resolve physics library"; goto fail;
     }
@@ -445,7 +450,7 @@ static tobj_result parse_document(tobj_phys_scene *out, const void *bytes,
     tobj_phys_free(&s);
     return TOBJ_OK;
   }
-  if (!validate(&s,r,&line)) { message="invalid or duplicate physics reference"; goto fail; }
+  if ((message=validate(&s,r,&line))) goto fail;
   *out=s;
   return TOBJ_OK;
 fail:
@@ -512,7 +517,7 @@ size_t tobj_phys_write(const tobj_phys_scene *s,char *buf,size_t cap) {
     }
     append(&w,"\n",1);
   }
-  if (buf && w.len<cap) buf[w.len]=0;
+  if (buf && cap) buf[w.len<cap ? w.len : cap-1]=0;
   return w.len;
 }
 
@@ -539,39 +544,67 @@ static int mesh_object(const char *data,size_t len,const char *name) {
   return hits==1 && faces;
 }
 
+static int asset_cmp(const void *aa, const void *bb) {
+  const tobj_phys_record *a=*(const tobj_phys_record *const *)aa;
+  const tobj_phys_record *b=*(const tobj_phys_record *const *)bb;
+  int c=strcmp(a->names[2],b->names[2]);
+  return c ? c : (a->line>b->line)-(a->line<b->line);
+}
+
+/* Each distinct asset is resolved and loaded once, then every collider that
+ * names it is checked against its object list. */
 tobj_result tobj_phys_validate_meshes(const tobj_phys_scene *s,
     const void *host_obj,size_t host_len,const tobj_phys_config *cfg,
     tobj_phys_error *err) {
   if (!s) return TOBJ_ERR_INVALID_ARG;
   if (err) memset(err,0,sizeof *err);
-  for (size_t i=0;i<s->count;++i) {
-    const tobj_phys_record *r=s->records+i;
-    if (r->kind!=TOBJ_PHYS_COLLIDER || !r->names[2]) continue;
+  size_t count=0;
+  for (size_t i=0;i<s->count;++i)
+    count+=s->records[i].kind==TOBJ_PHYS_COLLIDER && s->records[i].names[2];
+  if (!count) return TOBJ_OK;
+  tobj_allocator a=s->allocator;
+  size_t bytes=count*sizeof(const tobj_phys_record *);
+  if (count>SIZE_MAX/sizeof(const tobj_phys_record *) ||
+      (a.max_alloc_size && bytes>a.max_alloc_size))
+    return error_at(err,TOBJ_ERR_LIMIT_EXCEEDED,s->source,0,"allocation limit exceeded");
+  const tobj_phys_record **order=a.alloc(a.user_data,bytes,_Alignof(const tobj_phys_record *));
+  if (!order) return error_at(err,TOBJ_ERR_ALLOC,s->source,0,"allocation failed");
+  count=0;
+  for (size_t i=0;i<s->count;++i)
+    if (s->records[i].kind==TOBJ_PHYS_COLLIDER && s->records[i].names[2])
+      order[count++]=s->records+i;
+  qsort(order,count,sizeof *order,asset_cmp);
+  tobj_result status=TOBJ_OK;
+  const char *message=NULL;
+  size_t line=0;
+  for (size_t i=0;i<count && status==TOBJ_OK;) {
+    const char *asset=order[i]->names[2];
+    size_t group=i;
+    while (group<count && !strcmp(order[group]->names[2],asset)) ++group;
     tobj_mtl_source input={0};
-    tobj_result status=TOBJ_OK;
-    if (!strcmp(r->names[2],"-")) { input.data=host_obj; input.len=host_len; }
+    line=order[i]->line;
+    if (!strcmp(asset,"-")) { input.data=host_obj; input.len=host_len; }
     else status=cfg && cfg->resolve ?
-        cfg->resolve(cfg->user_data,s->source,r->names[2],&input) : TOBJ_ERR_NOT_FOUND;
-    if (status!=TOBJ_OK)
-      return error_at(err,status,s->source,r->line,"cannot resolve collision mesh");
-    size_t max_bytes=cfg && cfg->max_bytes ? cfg->max_bytes : MAX_BYTES;
-    if (input.len>max_bytes) status=TOBJ_ERR_LIMIT_EXCEEDED;
-    else if (!input.data || !mesh_object((const char *)input.data,input.len,r->names[3]))
-      status=TOBJ_ERR_PARSE;
+        cfg->resolve(cfg->user_data,s->source,asset,&input) : TOBJ_ERR_NOT_FOUND;
+    if (status!=TOBJ_OK) { message="cannot resolve collision mesh"; break; }
+    message="invalid collision mesh object";
+    if (!input.data) status=TOBJ_ERR_PARSE;
     else {
       tobj_scene_d geometry={0};
       tobj_load_config config=tobj_default_config();
-      config.max_input_bytes=max_bytes;
-      if (cfg) {
+      if (cfg && (cfg->allocator.alloc || cfg->allocator.free))
         config.allocator=cfg->allocator;
-        config.max_line_bytes=cfg->max_line;
-      }
       status=tobj_load_obj_from_memory_d(&geometry,input.data,input.len,&config,NULL);
       tobj_scene_free_d(&geometry);
     }
+    for (; i<group && status==TOBJ_OK; ++i) {
+      line=order[i]->line;
+      if (!mesh_object((const char *)input.data,input.len,order[i]->names[3]))
+        status=TOBJ_ERR_PARSE;
+    }
     if (input.release) input.release(input.release_ud,input.data,input.len);
-    if (status!=TOBJ_OK)
-      return error_at(err,status,s->source,r->line,"invalid collision mesh object");
+    i=group;
   }
-  return TOBJ_OK;
+  a.free(a.user_data,order,bytes);
+  return status==TOBJ_OK ? TOBJ_OK : error_at(err,status,s->source,line,message);
 }
