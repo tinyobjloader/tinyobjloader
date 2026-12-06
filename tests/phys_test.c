@@ -129,6 +129,11 @@ int main(int argc,char **argv) {
   limited.allocator.alloc=fail_alloc;
   limited.allocator.free=unused_free;
   assert(tobj_phys_parse(&one,doc,sizeof doc-1,"test.phys",&limited,&err)==TOBJ_ERR_ALLOC);
+  assert(err.message && !strcmp(err.message,"allocation failed"));
+  limited.allocator.free=NULL;
+  assert(tobj_phys_parse(&one,doc,sizeof doc-1,"test.phys",&limited,&err)==TOBJ_ERR_INVALID_ARG);
+  assert(err.message);
+  assert(tobj_phys_parse(&one,NULL,1,"test.phys",NULL,&err)==TOBJ_ERR_INVALID_ARG && err.message);
   assert(!one.storage);
   assert(check_file("phys/linked.obj",0,1)==0);
 

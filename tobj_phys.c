@@ -301,8 +301,9 @@ static tobj_result parse_document(tobj_phys_scene *out, const void *bytes,
   if (!out) return TOBJ_ERR_INVALID_ARG;
   memset(out,0,sizeof *out);
   if (err) memset(err,0,sizeof *err);
-  if (!bytes && len) return TOBJ_ERR_INVALID_ARG;
   if (!source) source="";
+  if (!bytes && len)
+    return error_at(err,TOBJ_ERR_INVALID_ARG,source,0,"null input with nonzero length");
   const char *data = bytes ? bytes : "";
   size_t max_bytes=cfg && cfg->max_bytes ? cfg->max_bytes : MAX_BYTES;
   size_t max_line=cfg && cfg->max_line ? cfg->max_line : MAX_LINE;
@@ -327,15 +328,17 @@ static tobj_result parse_document(tobj_phys_scene *out, const void *bytes,
   if (capacity>max_records) capacity=max_records;
   tobj_allocator a=cfg ? cfg->allocator : (tobj_allocator){0};
   if (!a.alloc && !a.free) a=tobj_default_allocator();
-  if (!a.alloc || !a.free) return TOBJ_ERR_INVALID_ARG;
+  if (!a.alloc || !a.free)
+    return error_at(err,TOBJ_ERR_INVALID_ARG,source,0,"incomplete allocator");
   size_t source_len=strlen(source)+1, host_len=host ? strlen(host)+1 : 0;
   if (source_len>SIZE_MAX-host_len || text_len>=SIZE_MAX-source_len-host_len ||
       capacity>(SIZE_MAX-source_len-host_len-text_len-1)/sizeof(tobj_phys_record))
-    return TOBJ_ERR_OVERFLOW;
+    return error_at(err,TOBJ_ERR_OVERFLOW,source,0,"size overflow");
   size_t size=capacity*sizeof(tobj_phys_record)+text_len+1+source_len+host_len;
-  if (a.max_alloc_size && size>a.max_alloc_size) return TOBJ_ERR_LIMIT_EXCEEDED;
+  if (a.max_alloc_size && size>a.max_alloc_size)
+    return error_at(err,TOBJ_ERR_LIMIT_EXCEEDED,source,0,"allocation limit exceeded");
   tobj_phys_record *r=a.alloc(a.user_data,size,_Alignof(tobj_phys_record));
-  if (!r) return TOBJ_ERR_ALLOC;
+  if (!r) return error_at(err,TOBJ_ERR_ALLOC,source,0,"allocation failed");
   char *text=(char *)(r+capacity);
   char *source_copy=text+text_len+1;
   memcpy(source_copy,source,source_len);
