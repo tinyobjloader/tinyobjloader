@@ -21,6 +21,8 @@ def test(mode, checker, temp):
     assert doc.read_bytes()==(again/doc.name).read_bytes()
     for check in (doc,inline/"collision.obj"):
         subprocess.run([checker,check],check=True)
+    canonical = subprocess.run([checker,"--dump",doc],check=True,capture_output=True)
+    assert canonical.stdout==doc.read_bytes(), "importer output is not canonical"
     records = [row.split() for row in doc.read_text().splitlines()]
     mass, = (row for row in records if row[0]=="phys_mass")
     assert list(map(float,mass[2:]))==[2,0,0,0,1,1,1,0,0,0]

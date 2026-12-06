@@ -63,7 +63,7 @@ a resolver for referenced assets and call `tobj_phys_validate_meshes` for
 mesh binding checks. `tobj_phys_free` releases the result. The writer accepts
 a parsed scene and emits canonical records: `phys_version 1`, then records
 in the table's kind order, each kind sorted bytewise by its key (pairs with
-the smaller collider ID first), single spaces, shortest round-trip numbers,
+the smaller collider ID first), single spaces, numbers with 17 significant digits (`%.17g`, integers without a point),
 LF endings. It supports a length query with a null output buffer. In an OBJ,
 the reader's byte, line and record limits apply only to physics lines. In CMake, link against `tinyobjloader_phys`.
 
