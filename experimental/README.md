@@ -27,5 +27,4 @@ cd tests && make
 
 The multi-threaded optimized parser that used to live here
 (`tinyobj_loader_opt.h`, plus its viewer and `lfpAlloc` dependency) has been
-removed; use `LoadObjOpt` / `LoadObjOptTyped` from `tiny_obj_loader.h` instead
-(see the "Optimized loader" section of the top-level README).
+removed; use `LoadObjOpt` / `LoadObjOptTyped` from `tiny_obj_loader.h` instead.
