@@ -184,4 +184,5 @@ check_phys_lean:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	$(CC) -std=c11 -O2 -o "$$tmp/phys_test" \
 	  phys_test.c ../tiny_obj_c.c ../tobj_tess.c ../tobj_phys.c -lm; \
-	cd ../formal; python3 -B Phys/diff.py lean Phys/Model.lean "$$tmp/phys_test"
+	cd ../formal; lean Phys/Model.lean; \
+	  python3 -B Phys/diff.py lean Phys/Model.lean "$$tmp/phys_test" "$$tmp"

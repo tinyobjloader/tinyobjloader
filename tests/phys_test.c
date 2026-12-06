@@ -34,7 +34,7 @@ static tobj_result resolve(void *user, const char *base, const char *relative,
   return TOBJ_OK;
 }
 
-static int check_file(const char *path, int dump) {
+static int check_file(const char *path, int dump, int meshes) {
   tobj_mtl_source bytes={0};
   tobj_phys_scene scene={0};
   tobj_phys_error error={0};
@@ -45,7 +45,7 @@ static int check_file(const char *path, int dump) {
   tobj_result result=obj ?
       tobj_phys_parse_obj(&scene,bytes.data,bytes.len,path,&config,&error) :
       tobj_phys_parse(&scene,bytes.data,bytes.len,path,&config,&error);
-  if (!result) result=tobj_phys_validate_meshes(&scene,obj ? bytes.data : NULL,
+  if (!result && meshes) result=tobj_phys_validate_meshes(&scene,obj ? bytes.data : NULL,
                                                obj ? bytes.len : 0,&config,&error);
   if (result) fprintf(stderr,"%s:%zu: %s\n",error.source,error.line,
                       error.message ? error.message : "physics check failed");
@@ -75,8 +75,10 @@ static void unused_free(void *user, void *ptr, size_t size) {
 }
 
 int main(int argc,char **argv) {
-  if (argc==2) return check_file(argv[1],0);
-  if (argc==3 && !strcmp(argv[1],"--dump")) return check_file(argv[2],1);
+  if (argc==2) return check_file(argv[1],0,1);
+  if (argc==3 && !strcmp(argv[1],"--dump")) return check_file(argv[2],1,1);
+  /* Parse and print canonical form without resolving mesh assets. */
+  if (argc==3 && !strcmp(argv[1],"--parse")) return check_file(argv[2],1,0);
   static const char doc[]=
     "phys_version 1\r\n"
     "phys_joint hinge - arm revolute 0 0 0 1 0 0 0 0 0 0 1 0 0 0\n"
@@ -128,7 +130,7 @@ int main(int argc,char **argv) {
   limited.allocator.free=unused_free;
   assert(tobj_phys_parse(&one,doc,sizeof doc-1,"test.phys",&limited,&err)==TOBJ_ERR_ALLOC);
   assert(!one.storage);
-  assert(check_file("phys/linked.obj",0)==0);
+  assert(check_file("phys/linked.obj",0,1)==0);
 
   /* Physics limits do not apply to geometry lines of the hosting OBJ. */
   size_t big=8000;
