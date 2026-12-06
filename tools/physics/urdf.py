@@ -88,12 +88,17 @@ def import_scene(path, packages):
                 filename = geo.attrib["filename"]
                 if filename.startswith("package://"):
                     pkg, _, tail = filename[10:].partition("/")
+                    if pkg not in packages:
+                        raise ValueError(f"{label}: unknown package {pkg!r}; pass --package-dir")
                     root_dir = packages[pkg].resolve()
                     asset = (root_dir/tail).resolve()
                     if not asset.is_relative_to(root_dir):
                         raise ValueError(f"{label}: mesh escapes its package")
                 else:
-                    asset = path.parent / filename
+                    base = path.parent.resolve()
+                    asset = (base/filename).resolve()
+                    if "://" in filename or not asset.is_relative_to(base):
+                        raise ValueError(f"{label}: mesh must be a package:// URI or inside the URDF directory")
                 scale = vector(geo.get("scale"),(1,1,1))
                 if np.any(scale==0):
                     raise ValueError(f"{label}: zero mesh scale")

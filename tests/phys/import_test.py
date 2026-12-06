@@ -38,6 +38,21 @@ def test(mode, checker, temp):
         assert pair[-1]=="allow"
 
 
+def urdf_escape(temp):
+    cli = Path(__file__).resolve().parents[2] / "tools/physics/tobj-phys"
+    (temp/"outside.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    inner = temp/"inner"
+    inner.mkdir()
+    for filename in ("../outside.obj", str(temp/"outside.obj"), "file:///etc/hosts",
+                     "package://missing/x.obj"):
+        source = inner/"escape.urdf"
+        source.write_text(f"""<robot name="e"><link name="base"><collision>
+          <geometry><mesh filename="{filename}"/></geometry></collision></link></robot>""")
+        result = subprocess.run([sys.executable,"-B",cli,"import","--from","urdf",source,
+                                 "--out",temp/"escape-out"],capture_output=True,text=True)
+        assert result.returncode==1 and "Traceback" not in result.stderr, (filename, result)
+
+
 def urdf_mesh(checker, temp):
     root = Path(__file__).resolve().parents[2]
     mesh = temp / "tri.obj"
@@ -152,5 +167,6 @@ if __name__=="__main__":
             test(mode,args.checker.resolve(),Path(directory))
         if "urdf" in args.modes:
             urdf_mesh(args.checker.resolve(),Path(directory))
+            urdf_escape(Path(directory))
         if "usd" in args.modes:
             usd_conformance(args.checker.resolve(),Path(directory))
