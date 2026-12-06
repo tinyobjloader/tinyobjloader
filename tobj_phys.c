@@ -1,5 +1,13 @@
 #include "tobj_phys.h"
+/* The shared bignum code has helpers this reader does not call. */
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "tobj_read_real.inc"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 #ifdef TOBJ_NO_LIBC
 #error "tobj_phys requires a hosted libc"
