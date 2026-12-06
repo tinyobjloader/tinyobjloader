@@ -1,0 +1,28 @@
+name: Physics importers
+
+on:
+  push:
+    paths:
+      - 'tobj_phys.*'
+      - 'tools/physics/**'
+      - 'tests/phys*/**'
+      - 'tests/phys_test.c'
+      - '.github/workflows/physics.yml'
+  pull_request:
+    paths:
+      - 'tobj_phys.*'
+      - 'tools/physics/**'
+      - 'tests/phys*/**'
+      - 'tests/phys_test.c'
+      - '.github/workflows/physics.yml'
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 usd-core==26.11 mujoco==3.3.7
+      - run: make -C tests check_phys_import

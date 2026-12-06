@@ -1,0 +1,25 @@
+#usda 1.0
+(
+    metersPerUnit = 0.01
+    upAxis = "Z"
+)
+def PhysicsScene "scene"
+{
+}
+def Sphere "arm" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsCollisionAPI", "PhysicsMassAPI"]
+)
+{
+    double radius = 50
+    float physics:mass = 2
+    point3f physics:centerOfMass = (0, 0, 0)
+    float3 physics:diagonalInertia = (10000, 10000, 10000)
+    quatf physics:principalAxes = (1, 0, 0, 0)
+}
+def PhysicsRevoluteJoint "hinge"
+{
+    rel physics:body1 = </arm>
+    uniform token physics:axis = "X"
+    float physics:lowerLimit = -57.2957795
+    float physics:upperLimit = 57.2957795
+}

@@ -85,7 +85,7 @@ llvm-fuzz:
 
 # Run all configurations so CI covers the default, feature-enabled, and
 # fast_float-disabled code paths.
-check: check_default check_features check_nofastfloat check_c
+check: check_default check_features check_nofastfloat check_c check_phys
 
 check_default: tester
 	./tester
@@ -162,3 +162,26 @@ clean:
 	       tester_c tester_c_features tess_tester tester_c_freestanding
 	$(MAKE) -C obj-fuzz clean
 	$(MAKE) -C llvm-fuzz clean
+
+.PHONY: check_phys
+check_phys:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(CC) -std=c11 -g -Wall -Wextra -fsanitize=address,undefined -o "$$tmp/phys_test" \
+	  phys_test.c ../tiny_obj_c.c ../tobj_tess.c ../tobj_phys.c -lm; \
+	"$$tmp/phys_test"
+
+.PHONY: check_phys_import
+check_phys_import:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(CC) -std=c11 -O2 -o "$$tmp/phys_test" \
+	  phys_test.c ../tiny_obj_c.c ../tobj_tess.c ../tobj_phys.c -lm; \
+	python3 -B phys/import_test.py "$$tmp/phys_test" $(PHYS_IMPORT_MODES)
+
+PHYS_IMPORT_MODES ?= usd urdf mjcf
+
+.PHONY: check_phys_lean
+check_phys_lean:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(CC) -std=c11 -O2 -o "$$tmp/phys_test" \
+	  phys_test.c ../tiny_obj_c.c ../tobj_tess.c ../tobj_phys.c -lm; \
+	cd ../formal; python3 -B Phys/diff.py lean Phys/Model.lean "$$tmp/phys_test"

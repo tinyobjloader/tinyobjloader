@@ -104,6 +104,7 @@ option(TINYOBJLOADER_C_ENABLE_FILE_IO "tiny_obj_c: file loading helpers" ON)
 option(TINYOBJLOADER_C_ENABLE_MMAP "tiny_obj_c: mmap-based file loading" OFF)
 option(TINYOBJLOADER_C_ENABLE_SIMD "tiny_obj_c: SIMD newline scan" OFF)
 option(TINYOBJLOADER_C_ENABLE_MULTITHREADING "tiny_obj_c: multithreaded parse" OFF)
+option(TINYOBJLOADER_BUILD_PHYS_LIBRARY "Build the hosted C11 physics sidecar" ON)
 option(TINYOBJLOADER_C_BUILD_TESTS "tiny_obj_c: build C test drivers" OFF)
 
 if(TINYOBJLOADER_BUILD_C_LIBRARY)
@@ -119,6 +120,19 @@ if(TINYOBJLOADER_BUILD_C_LIBRARY)
   target_include_directories(tinyobjloader_c PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<INSTALL_INTERFACE:${TINYOBJLOADER_INCLUDE_DIR}>)
+
+  if(TINYOBJLOADER_BUILD_PHYS_LIBRARY)
+    add_library(tinyobjloader_phys tobj_phys.c)
+    target_link_libraries(tinyobjloader_phys PUBLIC tinyobjloader_c)
+    if(UNIX)
+      target_link_libraries(tinyobjloader_phys PUBLIC m)
+    endif()
+    add_sanitizers(tinyobjloader_phys)
+    install(TARGETS tinyobjloader_phys
+      EXPORT ${PROJECT_NAME}-targets
+      DESTINATION ${TINYOBJLOADER_LIBRARY_DIR})
+    install(FILES tobj_phys.h DESTINATION ${TINYOBJLOADER_INCLUDE_DIR})
+  endif()
 
   if(TINYOBJLOADER_C_ENABLE_FILE_IO)
     target_compile_definitions(tinyobjloader_c PUBLIC TOBJ_ENABLE_FILE_IO)
@@ -155,6 +169,12 @@ if(TINYOBJLOADER_BUILD_C_LIBRARY)
       target_link_libraries(tess_tester m)
     endif()
     enable_testing()
+    if(TARGET tinyobjloader_phys)
+      add_executable(phys_test tests/phys_test.c)
+      target_link_libraries(phys_test tinyobjloader_phys)
+      add_test(NAME phys_test COMMAND phys_test
+               WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    endif()
     add_test(NAME tester_c COMMAND tester_c
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME tess_tester COMMAND tess_tester)

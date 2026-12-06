@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+import argparse
+from xml.etree.ElementTree import ParseError
+import importlib
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("import")
+    command.add_argument("--from", dest="source", choices=("usd","urdf","mjcf"), required=True)
+    command.add_argument("input", type=Path)
+    command.add_argument("--out", type=Path, required=True)
+    command.add_argument("--inline", action="store_true")
+    command.add_argument("--package-dir", action="append", default=[])
+    args = parser.parse_args()
+    try:
+        packages = dict(item.split("=",1) for item in args.package_dir)
+        if args.out.exists():
+            raise ValueError(f"output directory already exists: {args.out}")
+        importer = importlib.import_module(args.source)
+        scene = importer.import_scene(args.input, {k:Path(v) for k,v in packages.items()})
+        physics = scene.text(inline=args.inline)
+        mesh = scene.obj() if scene.meshes else ""
+        if len(physics)>64*1024**2 or len(mesh)+len(physics)>64*1024**2:
+            raise ValueError("output exceeds the default sidecar input limit")
+        args.out.parent.mkdir(parents=True,exist_ok=True)
+        temp = Path(tempfile.mkdtemp(dir=args.out.parent,prefix=".tobj-phys-"))
+        try:
+            if args.inline:
+                (temp/"collision.obj").write_text(physics+mesh,newline="\n")
+            else:
+                (temp/"scene.phys").write_text(physics,newline="\n")
+                if scene.meshes:
+                    (temp/"collision.obj").write_text("physlib scene.phys\n"+mesh,newline="\n")
+            temp.rename(args.out)
+        finally:
+            if temp.exists():
+                shutil.rmtree(temp)
+    except (OSError, ValueError, ImportError, RuntimeError, KeyError, AttributeError, ParseError) as exc:
+        print(f"{args.input}: {exc}",file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
