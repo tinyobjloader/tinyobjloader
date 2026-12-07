@@ -62,7 +62,7 @@ http://casual-effects.com/data/index.html
   * Vertex color(as an extension: https://blender.stackexchange.com/questions/31997/how-can-i-get-vertex-painted-obj-files-to-import-into-blender)
 * Texcoord
 * Normal
-* Crease tag('t'). This is OpenSubdiv specific(not in wavefront .obj specification)
+* Crease tag(`t`), an OpenSubdiv extension (see [Extensions](#extensions)).
 * Callback API for custom loading.
 * Double precision support(for HPC application).
 * Smoothing group
@@ -85,13 +85,37 @@ The pure C11 loader additionally supports points (`p`) and free-form geometry
 
 ### Material
 
-* PBR material extension for .MTL. Please see [pbr-mtl.md](pbr-mtl.md) for details.
-* MaterialX node graphs in .MTL (`mtlx_*` lines; connections are `@node` input values), with a Lean 4 specification. Please see [mtlx-mtl.md](mtlx-mtl.md) for details.
-* Subdivision-surface tags (OpenSubdiv's `t` lines: scheme, boundary rules, creases, corners, holes), checked against the mesh by `tobj_subd`, with a Lean 4 specification. Please see [subd-obj.md](subd-obj.md) for details.
-* Skeletons for the `vw` skin weights (`skel_joint`, `skel_rest`, and `skel_lib`/`skel_anim` sidecar files such as .fbx), checked by `tobj_skel`, with a Lean 4 specification. Please see [skel-obj.md](skel-obj.md) for details.
-* Rigid-body physics via `physlib` or inline `phys_*` records, with an opt-in C11 reader and offline USD Physics, URDF, and MJCF importers. See [phys-obj.md](phys-obj.md).
-* Texture options
-* Unknown material attributes are returned as key-value(value is string) map.
+Materials come from `.mtl` files named by `mtllib` and selected per face with
+`usemtl`.
+
+* Classic Wavefront parameters: `Ka`, `Kd`, `Ks`, `Ke`, `Tf`, `Ns`, `Ni`, `d`/`Tr`
+  and `illum`, with their texture maps (`map_Kd`, `map_Bump`/`bump`, `disp`,
+  `refl`, ...).
+* Texture options such as `-o`, `-s`, `-clamp`, `-bm`, `-imfchan` and `-type`
+  are parsed into a per-map option struct.
+* PBR extension (`Pr`, `Pm`, `Ps`, `Pc`, `Pcr`, `aniso`, `norm` and their maps).
+  See [pbr-mtl.md](pbr-mtl.md).
+* MaterialX node graphs inside `.mtl` (`mtlx_*` lines; `@node` input values are
+  connections), read by `tobj_mtlx` and specified in Lean 4. See
+  [mtlx-mtl.md](mtlx-mtl.md).
+* Any parameter the loader does not recognize is kept as a string key/value pair.
+
+## Extensions
+
+These OBJ extensions are optional: a loader that does not know them can still
+read the geometry. Each one has a format document, a C11 module that reads and
+checks it, and a Lean 4 model of its structural rules under `formal/`.
+
+* **Subdivision surfaces** (`tobj_subd`): OpenSubdiv `t` tags for scheme,
+  boundary rules, creases, corners and holes, checked against the mesh. See
+  [subd-obj.md](subd-obj.md).
+* **Skeletons and skinning** (`tobj_skel`): `skel_joint` and `skel_rest`, plus
+  `skel_lib` / `skel_anim` sidecar files (for example `.fbx`), which give the
+  `vw` skin weights their joints. See [skel-obj.md](skel-obj.md).
+* **Rigid-body physics** (`tobj_phys`): bodies, mass properties, colliders,
+  joints, limits, drives and contact filters, written inline as `phys_*`
+  records or in a `.phys` file named by `physlib`. Offline importers convert
+  USD Physics, URDF and MJCF scenes. See [phys-obj.md](phys-obj.md).
 
 ## TODO
 
