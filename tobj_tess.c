@@ -122,15 +122,6 @@ static double tobj_orient2d(const double *a, const double *b, const double *c) {
 static double tobj_dabs(double x) { return x < 0.0 ? -x : x; }
 static int tobj_is_finite(double x) { return x == x && tobj_dabs(x) < 1e308; }
 
-/* Strictly-inside test for triangle (a,b,c) wound so that `wind` * area > 0. */
-static int tobj_point_in_tri(const double *p, const double *a, const double *b,
-                             const double *c, double wind, double eps) {
-  double d1 = wind * tobj_orient2d(a, b, p);
-  double d2 = wind * tobj_orient2d(b, c, p);
-  double d3 = wind * tobj_orient2d(c, a, p);
-  return d1 > eps && d2 > eps && d3 > eps;
-}
-
 /* ----------------------------------------------------------------------- */
 /* 2D triangulation core (operates entirely on w->p2d)                     */
 /* ----------------------------------------------------------------------- */
@@ -175,17 +166,177 @@ static const double *tobj_tess_pt(tobj_tess_work *w, uint32_t i) {
   return &w->p2d[2 * i];
 }
 
-/* Recompute and store the reflex flag for active vertex `cur`. */
-static void tobj_tess_update_reflex(tobj_tess_work *w, uint32_t cur,
-                                    double wind, double eps_a) {
-  uint32_t p = w->prv[cur], n = w->nxt[cur];
-  double o = wind * tobj_orient2d(tobj_tess_pt(w, p), tobj_tess_pt(w, cur),
-                                  tobj_tess_pt(w, n));
-  tobj_tess_set_reflex(w, cur, o < -eps_a ? 1 : 0);
+/* ----------------------------------------------------------------------- */
+/* Exact orientation sign (Shewchuk-style filter + expansion fallback)     */
+/* ----------------------------------------------------------------------- */
+
+/* Error-free transforms below must not be contracted into FMAs. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#endif
+
+static void tobj_two_sum(double a, double b, double *x, double *y) {
+  double s = a + b;
+  double bv = s - a;
+  double av = s - bv;
+  double br = b - bv;
+  double ar = a - av;
+  *x = s;
+  *y = ar + br;
+}
+
+static void tobj_split(double a, double *hi, double *lo) {
+  double c = 134217729.0 * a; /* 2^27 + 1 */
+  double big = c - a;
+  double h = c - big;
+  *hi = h;
+  *lo = a - h;
+}
+
+static void tobj_two_prod(double a, double b, double *x, double *y) {
+  double p = a * b;
+  double ah, al, bh, bl;
+  tobj_split(a, &ah, &al);
+  tobj_split(b, &bh, &bl);
+  double e1 = p - ah * bh;
+  double e2 = e1 - al * bh;
+  double e3 = e2 - ah * bl;
+  *x = p;
+  *y = al * bl - e3;
+}
+
+/* Add b to the nonoverlapping expansion e[0..*m) (increasing magnitude),
+ * dropping zero components. */
+static void tobj_grow(double *e, uint32_t *m, double b) {
+  double q = b;
+  uint32_t k = 0;
+  for (uint32_t i = 0; i < *m; i++) {
+    double hq, h;
+    tobj_two_sum(q, e[i], &hq, &h);
+    q = hq;
+    if (h != 0.0) {
+      e[k] = h;
+      k++;
+    }
+  }
+  if (q != 0.0) {
+    e[k] = q;
+    k++;
+  }
+  *m = k;
+}
+
+static void tobj_grow_prod(double *e, uint32_t *m, double a, double b) {
+  double x, y;
+  tobj_two_prod(a, b, &x, &y);
+  tobj_grow(e, m, y);
+  tobj_grow(e, m, x);
+}
+
+/* Dekker splitting and the products stay exact in this range. */
+static int tobj_exact_ok(double v) {
+  double x = tobj_dabs(v);
+  return x == 0.0 || (x >= 3.872591914849318e-121 && x <= 2.5822498780869086e+120);
+}
+
+/* Sign of orient(a,b,c) = (bx-ax)(cy-ay) - (by-ay)(cx-ax), exact whenever
+ * every coordinate magnitude lies in [2^-400, 2^400] or is zero. */
+static int tobj_orient_sign(const double *a, const double *b,
+                            const double *c) {
+  double l = (a[0] - c[0]) * (b[1] - c[1]);
+  double r = (a[1] - c[1]) * (b[0] - c[0]);
+  double det = l - r;
+  double sum = tobj_dabs(l) + tobj_dabs(r);
+  if (tobj_dabs(det) >= 3.3306690738754716e-16 * sum)
+    return (det > 0.0) - (det < 0.0);
+  if (!tobj_exact_ok(a[0]) || !tobj_exact_ok(a[1]) || !tobj_exact_ok(b[0]) ||
+      !tobj_exact_ok(b[1]) || !tobj_exact_ok(c[0]) || !tobj_exact_ok(c[1]))
+    return (det > 0.0) - (det < 0.0);
+  /* det = ax*by - ax*cy - ay*bx + ay*cx + bx*cy - by*cx */
+  double e[12];
+  uint32_t m = 0;
+  tobj_grow_prod(e, &m, a[0], b[1]);
+  tobj_grow_prod(e, &m, -a[0], c[1]);
+  tobj_grow_prod(e, &m, -a[1], b[0]);
+  tobj_grow_prod(e, &m, a[1], c[0]);
+  tobj_grow_prod(e, &m, b[0], c[1]);
+  tobj_grow_prod(e, &m, -b[1], c[0]);
+  if (m == 0) return 0;
+  return (e[m - 1] > 0.0) - (e[m - 1] < 0.0);
+}
+
+/* p strictly between a and b on a line through all three. */
+static int tobj_between(const double *a, const double *p, const double *b) {
+  int ax = a[0] != b[0] ? 0 : 1;
+  return (a[ax] < p[ax] && p[ax] < b[ax]) || (b[ax] < p[ax] && p[ax] < a[ax]);
+}
+
+/* Closed containment of p in triangle (a,b,c) of orientation `ws` (+1/-1). */
+static int tobj_in_tri_closed(const double *p, const double *a,
+                              const double *b, const double *c, int ws) {
+  return ws * tobj_orient_sign(a, b, p) >= 0 &&
+         ws * tobj_orient_sign(b, c, p) >= 0 &&
+         ws * tobj_orient_sign(c, a, p) >= 0;
+}
+
+/* Corner `i` is strictly convex with respect to winding `ws`. */
+static int tobj_tess_convex_at(tobj_tess_work *w, uint32_t i, int ws) {
+  return ws * tobj_orient_sign(tobj_tess_pt(w, w->prv[i]), tobj_tess_pt(w, i),
+                               tobj_tess_pt(w, w->nxt[i])) > 0;
+}
+
+/* Exact winding: the lowest-then-leftmost vertex of a simple polygon is a
+ * strictly convex corner unless its neighbours are collinear with it. */
+static int tobj_tess_winding(tobj_tess_work *w, uint32_t n) {
+  uint32_t m = 0;
+  for (uint32_t i = 1; i < n; i++) {
+    const double *p = tobj_tess_pt(w, i), *q = tobj_tess_pt(w, m);
+    if (p[1] < q[1] || (p[1] == q[1] && p[0] < q[0])) m = i;
+  }
+  int s = tobj_orient_sign(tobj_tess_pt(w, (m + n - 1u) % n),
+                           tobj_tess_pt(w, m), tobj_tess_pt(w, (m + 1u) % n));
+  if (s != 0) return s;
+  return tobj_tess_signed_area(w->p2d, n) < 0.0 ? -1 : 1;
+}
+
+static void tobj_tess_clip(tobj_tess_work *w, uint32_t *out, uint32_t *k,
+                           uint32_t cur, int ws) {
+  uint32_t prev = w->prv[cur], next = w->nxt[cur];
+  tobj_tess_emit(out, k, prev, cur, next);
+  w->nxt[prev] = next;
+  w->prv[next] = prev;
+  tobj_tess_set_reflex(w, prev, !tobj_tess_convex_at(w, prev, ws));
+  tobj_tess_set_reflex(w, next, !tobj_tess_convex_at(w, next, ws));
+}
+
+/* Ear test with exact predicates. Returns 1 for a valid ear, 2 for a
+ * removable degenerate spike (collinear fold-back), 0 otherwise. */
+static int tobj_tess_ear_kind(tobj_tess_work *w, uint32_t cur, int ws) {
+  uint32_t prev = w->prv[cur], next = w->nxt[cur];
+  const double *pp = tobj_tess_pt(w, prev);
+  const double *pc = tobj_tess_pt(w, cur);
+  const double *pn = tobj_tess_pt(w, next);
+  int o = ws * tobj_orient_sign(pp, pc, pn);
+  if (o < 0) return 0;
+  if (o == 0) return tobj_between(pp, pc, pn) ? 0 : 2;
+  for (uint32_t r = w->nxt[next]; r != prev; r = w->nxt[r]) {
+    if (!tobj_tess_is_reflex(w, r)) continue;
+    const double *pr = tobj_tess_pt(w, r);
+    if ((pr[0] == pp[0] && pr[1] == pp[1]) ||
+        (pr[0] == pn[0] && pr[1] == pn[1]))
+      continue; /* coincident with a triangle corner: touches, not inside */
+    if (tobj_in_tri_closed(pr, pp, pc, pn, ws)) return 0;
+  }
+  return 1;
 }
 
 /* Triangulate the ring (n>=5) already projected into w->p2d.
- * Returns OK or DEGENERATE_BESTEFFORT. Always writes n-2 triangles. */
+ * Returns OK or DEGENERATE_BESTEFFORT. Always writes n-2 triangles.
+ *
+ * For a simple polygon every predicate is exact, an ear always exists (two
+ * ears theorem) and clipping it keeps the ring simple, so the result is a
+ * valid triangulation with no zero-area triangles. Non-simple input falls
+ * through to a best-effort escalation that still makes progress each pass. */
 static tobj_tess_status tobj_tess_run2d(tobj_tess_work *w, uint32_t n,
                                         uint32_t *out, uint32_t flags) {
   uint32_t k = 0;
@@ -196,113 +347,77 @@ static tobj_tess_status tobj_tess_run2d(tobj_tess_work *w, uint32_t n,
                                               : TOBJ_TESS_OK;
   }
 
-  double scale = tobj_tess_scale2d(w->p2d, n);
-  double eps_a = scale * scale * TOBJ_TESS_REL;
-  double area = tobj_tess_signed_area(w->p2d, n);
-  double wind = area < 0 ? -1.0 : 1.0;
-
-  /* Build ring + reflex flags; count reflex vertices. */
-  uint32_t reflex_count = 0;
+  int ws = tobj_tess_winding(w, n);
+  uint32_t nonconvex = 0;
   for (uint32_t i = 0; i < n; i++) {
     w->nxt[i] = (i + 1u) % n;
     w->prv[i] = (i + n - 1u) % n;
   }
   for (uint32_t i = 0; i < n; i++) {
-    double o = wind * tobj_orient2d(tobj_tess_pt(w, w->prv[i]),
-                                    tobj_tess_pt(w, i),
-                                    tobj_tess_pt(w, w->nxt[i]));
-    int rfx = o < -eps_a ? 1 : 0;
+    int rfx = !tobj_tess_convex_at(w, i, ws);
     tobj_tess_set_reflex(w, i, rfx);
-    reflex_count += (uint32_t)rfx;
+    nonconvex += (uint32_t)rfx;
   }
 
-  /* Convex (and simple) -> fan fast path. */
-  if (reflex_count == 0) {
-    tobj_tess_fan(n, out, &k);
-    /* near-zero overall area means a degenerate (collinear) polygon */
-    return tobj_dabs(area) <= eps_a ? TOBJ_TESS_DEGENERATE_BESTEFFORT
-                                    : TOBJ_TESS_OK;
+  /* Strictly convex fast path: all turns agree and the edge direction
+   * changes x-sign exactly twice (rules out star polygons). */
+  if (nonconvex == 0) {
+    uint32_t flips = 0;
+    int last = 0;
+    for (uint32_t i = 0; i <= n; i++) {
+      uint32_t a = i % n, b = (i + 1u) % n;
+      double d = w->p2d[2 * b] - w->p2d[2 * a];
+      int sd = (d > 0.0) - (d < 0.0);
+      if (sd == 0) continue;
+      if (last != 0 && sd != last) flips++;
+      last = sd;
+    }
+    if (flips <= 2) {
+      tobj_tess_fan(n, out, &k);
+      return TOBJ_TESS_OK;
+    }
   }
 
-  tobj_tess_status status = TOBJ_TESS_OK;
+  /* All turns agree yet the ring winds more than once: self-intersecting. */
+  tobj_tess_status status =
+      nonconvex == 0 ? TOBJ_TESS_DEGENERATE_BESTEFFORT : TOBJ_TESS_OK;
   uint32_t remaining = n;
   uint32_t cur = 0;
   uint32_t guard = 0;
-  int relax = 0; /* 0,1,2 escalation level */
+  int relax = 0; /* 0 exact ears, 1 any convex corner, 2 force */
 
   while (remaining > 3) {
-    uint32_t prev = w->prv[cur];
-    uint32_t next = w->nxt[cur];
-    const double *pp = tobj_tess_pt(w, prev);
-    const double *pc = tobj_tess_pt(w, cur);
-    const double *pn = tobj_tess_pt(w, next);
-
-    double raw = tobj_orient2d(pp, pc, pn);
-    double o = wind * raw;
-    double eps_scaled = eps_a * (relax == 0 ? 1.0 : (relax == 1 ? 1e3 : 1e12));
-
-    int clip = 0;
-    if (tobj_dabs(raw) <= eps_scaled) {
-      /* collinear / zero-area corner: removable degenerate ear */
-      clip = 1;
-      status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
-    } else if (o > eps_scaled) {
-      /* convex corner: ensure no reflex active vertex lies inside */
-      int blocked = 0;
-      uint32_t r = w->nxt[next];
-      while (r != prev) {
-        if (tobj_tess_is_reflex(w, r) &&
-            tobj_point_in_tri(tobj_tess_pt(w, r), pp, pc, pn, wind,
-                              eps_scaled)) {
-          blocked = 1;
-          break;
-        }
-        r = w->nxt[r];
-      }
-      if (!blocked) clip = 1;
-    }
-
-    if (clip) {
-      tobj_tess_emit(out, &k, prev, cur, next);
-      w->nxt[prev] = next;
-      w->prv[next] = prev;
+    int kind;
+    if (relax == 0)
+      kind = tobj_tess_ear_kind(w, cur, ws);
+    else if (relax == 1)
+      kind = tobj_tess_convex_at(w, cur, ws) ? 2 : 0;
+    else
+      kind = 2;
+    if (kind != 0) {
+      uint32_t next = w->nxt[cur];
+      if (kind == 2) status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
+      tobj_tess_clip(w, out, &k, cur, ws);
       remaining--;
-      tobj_tess_update_reflex(w, prev, wind, eps_a);
-      tobj_tess_update_reflex(w, next, wind, eps_a);
       cur = next;
       guard = 0;
       relax = 0;
       continue;
     }
-
-    cur = next;
-    guard += 1;
+    cur = w->nxt[cur];
+    guard++;
     if (guard > remaining) {
-      if (relax < 2) {
-        relax++;
-        guard = 0;
-      } else {
-        /* backstop: force-clip current corner to guarantee progress */
-        prev = w->prv[cur];
-        next = w->nxt[cur];
-        tobj_tess_emit(out, &k, prev, cur, next);
-        w->nxt[prev] = next;
-        w->prv[next] = prev;
-        remaining--;
-        tobj_tess_update_reflex(w, prev, wind, eps_a);
-        tobj_tess_update_reflex(w, next, wind, eps_a);
-        cur = next;
-        guard = 0;
-        relax = 0;
-        status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
-      }
+      relax++;
+      guard = 0;
     }
   }
 
-  /* final triangle from the three survivors */
   uint32_t a = cur;
   uint32_t b = w->nxt[a];
   uint32_t c = w->nxt[b];
+  if (tobj_orient_sign(tobj_tess_pt(w, a), tobj_tess_pt(w, b),
+                       tobj_tess_pt(w, c)) == 0)
+    status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
   tobj_tess_emit(out, &k, a, b, c);
   return status;
 }

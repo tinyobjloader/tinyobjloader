@@ -79,10 +79,21 @@ FUNCTIONS = [
     "tobj_next_token",
     "tobj_tess_signed_area",
     "tobj_orient2d",
-    "tobj_point_in_tri",
+    "tobj_two_sum",
+    "tobj_split",
+    "tobj_two_prod",
+    "tobj_grow",
+    "tobj_grow_prod",
+    "tobj_exact_ok",
+    "tobj_orient_sign",
+    "tobj_between",
+    "tobj_in_tri_closed",
     "tobj_tess_pt",
     "tobj_tess_fan",
-    "tobj_tess_update_reflex",
+    "tobj_tess_convex_at",
+    "tobj_tess_winding",
+    "tobj_tess_clip",
+    "tobj_tess_ear_kind",
     "tobj_tess_scale2d",
     "tobj_tess_work_bind",
     "tobj_tess_project_f",
@@ -414,7 +425,7 @@ class FnTranslator:
                     if ref["kind"] in ("VarDecl", "ParmVarDecl"):
                         vid = self.ref_var(ref, n)
                         # model a local array by a synthetic block at 10000+id
-                        return f"(.ptr {10000 + vid} 0)"
+                        return f"(.const (.ptr {10000 + vid} 0))"
                 lv = self.lvalue(inner)
                 if lv[0] != "mem":
                     die("decay of non-memory array", n)

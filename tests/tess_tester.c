@@ -157,6 +157,216 @@ static void test_area_preservation(void) {
               poly);
 }
 
+
+/* ---------------------------------------------------------------------- */
+/* Exact geometric validity (integer-valued planar inputs, z = 0)          */
+/* ---------------------------------------------------------------------- */
+
+static int64_t ix(const double *p, uint32_t i) { return (int64_t)p[3 * i]; }
+static int64_t iy(const double *p, uint32_t i) { return (int64_t)p[3 * i + 1]; }
+
+static int64_t orient_i(const double *p, uint32_t a, uint32_t b, uint32_t c) {
+  return (ix(p, b) - ix(p, a)) * (iy(p, c) - iy(p, a)) -
+         (iy(p, b) - iy(p, a)) * (ix(p, c) - ix(p, a));
+}
+static int sgn64(int64_t v) { return (v > 0) - (v < 0); }
+
+/* Segments (a,b) and (c,d) cross at a point interior to both. */
+static int proper_cross(const double *p, uint32_t a, uint32_t b, uint32_t c,
+                        uint32_t d) {
+  if (a == c || a == d || b == c || b == d) return 0;
+  int o1 = sgn64(orient_i(p, a, b, c)), o2 = sgn64(orient_i(p, a, b, d));
+  int o3 = sgn64(orient_i(p, c, d, a)), o4 = sgn64(orient_i(p, c, d, b));
+  return o1 * o2 < 0 && o3 * o4 < 0;
+}
+
+/* For a simple polygon: every triangle has the polygon's orientation and
+ * nonzero area, the doubled areas sum exactly to the polygon's, and no
+ * triangle edge properly crosses a polygon edge or another triangle edge.
+ * Together these imply the triangles tile the polygon. */
+static void check_valid_simple(const double *pts, uint32_t n) {
+  tobj_tess_result r = run_d(pts, n);
+  TEST_CHECK_(r.status == TOBJ_TESS_OK, "n=%u status OK (got %d)", n,
+              (int)r.status);
+  TEST_CHECK_(r.num_triangles == n - 2, "n=%u tri count", n);
+  if (r.num_triangles != n - 2) return;
+  int64_t poly = 0;
+  for (uint32_t i = 0; i < n; i++) {
+    uint32_t j = (i + 1) % n;
+    poly += ix(pts, i) * iy(pts, j) - ix(pts, j) * iy(pts, i);
+  }
+  int ps = sgn64(poly);
+  int64_t sum = 0;
+  int bad_orient = 0, crossings = 0;
+  uint32_t T = r.num_triangles;
+  for (uint32_t t = 0; t < T; t++) {
+    int64_t o = orient_i(pts, g_out[3 * t], g_out[3 * t + 1], g_out[3 * t + 2]);
+    if (sgn64(o) != ps) bad_orient++;
+    sum += o;
+  }
+  for (uint32_t t = 0; t < T && !crossings; t++)
+    for (uint32_t e = 0; e < 3 && !crossings; e++) {
+      uint32_t a = g_out[3 * t + e], b = g_out[3 * t + (e + 1) % 3];
+      for (uint32_t i = 0; i < n && !crossings; i++)
+        crossings += proper_cross(pts, a, b, i, (i + 1) % n);
+      for (uint32_t u = t + 1; u < T && !crossings; u++)
+        for (uint32_t f = 0; f < 3 && !crossings; f++)
+          crossings += proper_cross(pts, a, b, g_out[3 * u + f],
+                                    g_out[3 * u + (f + 1) % 3]);
+    }
+  TEST_CHECK_(bad_orient == 0, "n=%u: %d triangles flipped or zero-area", n,
+              bad_orient);
+  TEST_CHECK_(sum == poly, "n=%u: 2*area sum %lld vs polygon %lld", n,
+              (long long)sum, (long long)poly);
+  TEST_CHECK_(crossings == 0, "n=%u: triangle edges cross", n);
+}
+
+static uint64_t g_rng = 0x9E3779B97F4A7C15ull;
+static uint32_t rnd(uint32_t m) {
+  g_rng = g_rng * 6364136223846793005ull + 1442695040888963407ull;
+  return (uint32_t)(g_rng >> 33) % m;
+}
+
+/* Random star-shaped polygons on an integer grid (simple by construction:
+ * strictly increasing angles around the origin, positive radii). */
+static void test_valid_random_star(void) {
+  static double p[3 * 64];
+  for (int iter = 0; iter < 400; iter++) {
+    uint32_t n = 5 + rnd(60);
+    uint32_t m = 0;
+    for (uint32_t i = 0; i < n; i++) {
+      double a = 2.0 * 3.14159265358979323846 * (i + 0.5) / n;
+      double rr = 50.0 + (double)rnd(1000);
+      double x = floor(rr * cos(a) + 0.5), y = floor(rr * sin(a) + 0.5);
+      if (m > 0 && x == p[3 * (m - 1)] && y == p[3 * (m - 1) + 1]) continue;
+      p[3 * m] = x;
+      p[3 * m + 1] = y;
+      p[3 * m + 2] = 0;
+      m++;
+    }
+    /* reject inputs where rounding produced a collinear or reflex-at-origin
+       anomaly that is no longer strictly star-shaped */
+    int ok = m >= 5;
+    for (uint32_t i = 0; i < m && ok; i++) {
+      uint32_t j = (i + 1) % m;
+      int64_t c = (int64_t)p[3 * i] * (int64_t)p[3 * j + 1] -
+                  (int64_t)p[3 * j] * (int64_t)p[3 * i + 1];
+      if (c <= 0) ok = 0;
+    }
+    if (!ok) continue;
+    check_valid_simple(p, m);
+    for (uint32_t i = 0; i < m / 2; i++) { /* reversed winding */
+      for (int c = 0; c < 3; c++) {
+        double t = p[3 * i + c];
+        p[3 * i + c] = p[3 * (m - 1 - i) + c];
+        p[3 * (m - 1 - i) + c] = t;
+      }
+    }
+    check_valid_simple(p, m);
+  }
+}
+
+/* Comb: k teeth along the x axis; many reflex vertices, long thin ears. */
+static void test_valid_comb(void) {
+  static double p[3 * 512];
+  for (uint32_t k = 2; k <= 100; k += 7) {
+    uint32_t m = 0;
+#define PUT(X, Y) (p[3 * m] = (X), p[3 * m + 1] = (Y), p[3 * m + 2] = 0, m++)
+    PUT(0, 0);
+    PUT(4.0 * k, 0);
+    for (uint32_t t = k; t-- > 0;) {
+      PUT(4.0 * t + 3, 100);
+      PUT(4.0 * t + 2, 100);
+      PUT(4.0 * t + 2, 10);
+      if (t > 0) PUT(4.0 * t + 0, 10);
+    }
+    PUT(0, 10);
+#undef PUT
+    /* the last tooth's base coincides with the left wall; drop duplicates */
+    check_valid_simple(p, m);
+  }
+}
+
+/* Square spiral: deep nesting where naive ear search degrades. */
+static void test_valid_spiral(void) {
+  static double p[3 * 512];
+  for (uint32_t turns = 1; turns <= 30; turns += 3) {
+    uint32_t m = 0;
+    int64_t x = 0, y = 0, len = 4;
+    int dx[4] = {1, 0, -1, 0}, dy[4] = {0, 1, 0, -1};
+    int64_t xs[256], ys[256];
+    uint32_t c = 0;
+    for (uint32_t s = 0; s < 4 * turns; s++) {
+      xs[c] = x;
+      ys[c] = y;
+      c++;
+      x += dx[s & 3] * len;
+      y += dy[s & 3] * len;
+      len += 4;
+    }
+    xs[c] = x;
+    ys[c] = y;
+    c++;
+    /* outer side of the band: the same path offset by 2 */
+    for (uint32_t i = 0; i < c; i++) {
+      p[3 * m] = (double)xs[i];
+      p[3 * m + 1] = (double)ys[i];
+      p[3 * m + 2] = 0;
+      m++;
+    }
+    for (uint32_t i = c; i-- > 0;) {
+      uint32_t s = i == 0 ? 0 : i - 1; /* incoming direction */
+      uint32_t s2 = i == c - 1 ? i - 1 : i; /* outgoing direction */
+      /* offset each corner to the right of the travel direction */
+      int64_t ox = dy[s & 3] + dy[s2 & 3], oy = -dx[s & 3] - dx[s2 & 3];
+      if (ox == 0 && oy == 0) { ox = dy[s & 3] * 2; oy = -dx[s & 3] * 2; }
+      p[3 * m] = (double)(xs[i] + ox);
+      p[3 * m + 1] = (double)(ys[i] + oy);
+      p[3 * m + 2] = 0;
+      m++;
+    }
+    check_valid_simple(p, m);
+  }
+}
+
+/* Convex outline with collinear midpoints: a fan from corner 0 would emit
+ * zero-area triangles. */
+static void test_valid_collinear_sides(void) {
+  double p[] = {0, 0, 0, 1, 0, 0, 2, 0, 0, 2, 1, 0, 2, 2, 0,
+                1, 2, 0, 0, 2, 0, 0, 1, 0};
+  check_valid_simple(p, 8);
+  double q[] = {0, 1, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 2, 1, 0,
+                2, 2, 0, 1, 2, 0, 0, 2, 0};
+  check_valid_simple(q, 8);
+}
+
+/* Pentagram: every turn agrees but the ring self-intersects. */
+static void test_pentagram_degenerate(void) {
+  double p[] = {0, 10, 0, 6, -8, 0, -10, 3, 0, 10, 3, 0, -6, -8, 0};
+  tobj_tess_result r = run_d(p, 5);
+  TEST_CHECK(r.num_triangles == 3);
+  TEST_CHECK(r.status == TOBJ_TESS_DEGENERATE_BESTEFFORT);
+}
+
+/* A reflex vertex one ulp off the diagonal: only exact predicates decide
+ * whether the candidate ear is blocked. */
+static void test_exact_near_diagonal(void) {
+  double big = 9007199254740992.0; /* 2^53 */
+  double p[] = {0, 0, 0, big, 0, 0, big, big, 0, big / 2 + 1, big / 2, 0,
+                0, big, 0};
+  tobj_tess_result r = run_d(p, 5);
+  TEST_CHECK(r.status == TOBJ_TESS_OK);
+  TEST_CHECK(r.num_triangles == 3);
+  for (uint32_t t = 0; t < 3; t++) {
+    uint32_t a = g_out[3 * t], b = g_out[3 * t + 1], c = g_out[3 * t + 2];
+    long double o = ((long double)p[3 * b] - p[3 * a]) *
+                        ((long double)p[3 * c + 1] - p[3 * a + 1]) -
+                    ((long double)p[3 * b + 1] - p[3 * a + 1]) *
+                        ((long double)p[3 * c] - p[3 * a]);
+    TEST_CHECK_(o > 0, "tri %u ccw", t);
+  }
+}
+
 /* Property: deterministic across two independent scratch buffers. */
 static void test_determinism(void) {
   double p[] = {0, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0, 1, 2, 0, 0, 2, 0};
@@ -214,4 +424,10 @@ TEST_LIST = {
     {"area_preservation", test_area_preservation},
     {"determinism", test_determinism},
     {"float_variant", test_float_variant},
+    {"valid_random_star", test_valid_random_star},
+    {"valid_comb", test_valid_comb},
+    {"valid_spiral", test_valid_spiral},
+    {"valid_collinear_sides", test_valid_collinear_sides},
+    {"pentagram_degenerate", test_pentagram_degenerate},
+    {"exact_near_diagonal", test_exact_near_diagonal},
     {NULL, NULL}};
