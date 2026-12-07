@@ -13,6 +13,9 @@ systemd-run --user --scope \
 
 python3 tools/c2flat.py --check
 
+# Exact orientation sign: tobj_orient_sign vs the Int oracle on Obj.TessEar.orient.
+sh tools/orientdiff.sh
+
 
 if grep -R -n -w -E 'sorry|admit' Obj --include='*.lean'; then
   echo "forbidden placeholder found" >&2

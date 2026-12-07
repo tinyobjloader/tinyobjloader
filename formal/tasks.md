@@ -7,8 +7,11 @@
 > `Wired*`, `Gap4*`, `PolyTop*`, `PolyDispatch`, `PolyUnified`,
 > `PolyN3Wire`/`PolyN4Wire` and their dependents) and the `epsdiff` probe
 > were deleted with it. Every section below that cites those files describes
-> the retired loop and is kept only as history. The replacement proofs live
-> in `Obj/TessEar.lean` (spec level) and `Obj/C/Proofs/ObjOrientSign.lean`.
+> the retired loop and is kept only as history. The replacement is `Obj/TessEar.lean` (schedule-level count, exact area
+> conservation, and no flipped/degenerate triangles when every clip is a real
+> ear) plus `tools/orientdiff.sh` (C `tobj_orient_sign` vs an exact `Int`
+> oracle). Open: the two ears theorem, and a MiniC refinement of the new loop
+> against `Obj.TessEar.run`.
 
 This file tracks open gaps found by the audit of the Lean C0 formalization.
 It is **not** a claim that the current proofs are unsound: every instruction in

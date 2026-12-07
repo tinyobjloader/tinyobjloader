@@ -17,6 +17,7 @@ import Obj.B64
 import Obj.C.Proofs.FixIndexRefines
 import Obj.Spec
 import Obj.Tess
+import Obj.TessEar
 import Obj.C.Proofs.ObjTessEmit
 import Obj.C.Proofs.ObjTessFan
 import Obj.C.Proofs.ObjMemcpy

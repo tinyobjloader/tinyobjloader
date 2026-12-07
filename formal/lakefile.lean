@@ -29,3 +29,7 @@ lean_exe «tesscheck» where
 /-- Bounded exact predicate probe for independent C/Lean/Python validation. -/
 lean_exe «tesspredicates» where
   root := `TessPredicateProbe
+
+/-- Exact orientation-sign oracle for `tools/orientdiff.sh`. -/
+lean_exe «orientsign» where
+  root := `OrientSignProbe
