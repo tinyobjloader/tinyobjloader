@@ -19,6 +19,7 @@ import Obj.Spec
 import Obj.Tess
 import Obj.TessEar
 import Obj.TessDP
+import Obj.TessEars
 import Obj.C.Proofs.ObjTessEmit
 import Obj.C.Proofs.ObjTessFan
 import Obj.C.Proofs.ObjMemcpy

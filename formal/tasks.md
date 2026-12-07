@@ -11,7 +11,7 @@
 > conservation, and no flipped/degenerate triangles when every clip is a real
 > ear) plus `tools/orientdiff.sh` (C `tobj_orient_sign` vs an exact `Int`
 > oracle), and `Obj/TessDP.lean` (the small-face DP returns exactly the
-> minimum-cost triangulation). Open: the two ears theorem, and a MiniC refinement of the new loop
+> minimum-cost triangulation). Open: the geometric half of the two ears theorem (`Obj/TessEars.lean` proves two ears for any triangulation; that every simple polygon has an empty-triangle triangulation is assumed), and a MiniC refinement of the new loop
 > against `Obj.TessEar.run`.
 >
 > **Also retired (2026-12):** the n==4 branch of `tobj_tess_polygon_core`
