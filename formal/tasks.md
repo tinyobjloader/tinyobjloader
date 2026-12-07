@@ -10,7 +10,8 @@
 > the retired loop and is kept only as history. The replacement is `Obj/TessEar.lean` (schedule-level count, exact area
 > conservation, and no flipped/degenerate triangles when every clip is a real
 > ear) plus `tools/orientdiff.sh` (C `tobj_orient_sign` vs an exact `Int`
-> oracle). Open: the two ears theorem, and a MiniC refinement of the new loop
+> oracle), and `Obj/TessDP.lean` (the small-face DP returns exactly the
+> minimum-cost triangulation). Open: the two ears theorem, and a MiniC refinement of the new loop
 > against `Obj.TessEar.run`.
 
 This file tracks open gaps found by the audit of the Lean C0 formalization.
