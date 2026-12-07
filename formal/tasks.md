@@ -1,5 +1,15 @@
 # Remaining formal verification tasks
 
+> **Retired (2026-12):** `tobj_tess_run2d` was rewritten to use exact
+> orientation predicates (no epsilon, no `relax`-scaled tolerance, no
+> `tobj_point_in_tri` / `tobj_tess_update_reflex`). The hand-written C0
+> models of the old ear loop (`Ear*`, `Run2d*` except the fan step,
+> `Wired*`, `Gap4*`, `PolyTop*`, `PolyDispatch`, `PolyUnified`,
+> `PolyN3Wire`/`PolyN4Wire` and their dependents) and the `epsdiff` probe
+> were deleted with it. Every section below that cites those files describes
+> the retired loop and is kept only as history. The replacement proofs live
+> in `Obj/TessEar.lean` (spec level) and `Obj/C/Proofs/ObjOrientSign.lean`.
+
 This file tracks open gaps found by the audit of the Lean C0 formalization.
 It is **not** a claim that the current proofs are unsound: every instruction in
 the canonical programs is covered by a `StepCall` / `RunsCall` /

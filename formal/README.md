@@ -88,7 +88,7 @@ the 59 C functions, re-run `python3 tools/c2lean.py` and `lake build`.
 
 * `tobj_tess_scratch_size` now includes `tobj_tess_align(sizeof(tobj_tess_work), 16)` in the total so the bound it passes to callers covers the work-struct prefix.
 * `tobj_dabs` compares with `0.0` (avoids an unused `IntegralToFloating` path in the translator).
-* `tobj_tess_run2d` splits `++guard` into `guard += 1;` for translation.
+* `tobj_tess_run2d` and `tobj_grow` avoid `++` in expressions for translation.
 * `emit_face_core_f/d` (new, `tiny_obj_c_impl.inc`) copies mapped triangle
   corners into a caller-provided output array without allocation or builder
   mutation — same output as the triangulating path of `emit_face`, but a

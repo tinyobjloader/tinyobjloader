@@ -1,5 +1,15 @@
 import Obj.C0.N3Compose
-import Obj.C0.PolyTop
+import Obj.C0.Weaken
+import Obj.C0.Orient2d
+import Obj.C0.Run2dLoop
+import Obj.C0.N3Prepare
+import Obj.C0.CoordMax
+import Obj.C0.Dabs
+import Obj.C0.SpliceLen
+import Obj.C0.WorkBind
+import Obj.C0.PolyCore4Proof
+import Obj.C0.Run2d
+import Obj.C0.Area2dLoop
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false

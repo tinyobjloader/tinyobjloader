@@ -1,8 +1,43 @@
 import Obj.C0.N3Full
-import Obj.C0.EarPointInTri
+import Obj.C0.Orient2d
+import Obj.C0.Run2dLoop
+import Obj.C0.N3Prepare
+import Obj.C0.CoordMax
+import Obj.C0.Dabs
+import Obj.C0.Weaken
+import Obj.C0.SpliceLen
+import Obj.C0.WorkBind
+import Obj.C0.PolyCore4Proof
+import Obj.C0.Run2d
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
+
+
+namespace Obj.C0
+open Obj.C0.Gen
+
+theorem load_f64_cell (m : Mem) (b blk : Nat) (o v : Nat) (R : Block)
+    (hm : m blk = some R) (hc : Cell R o 8 v) :
+    Memory.load m (.f64) (.ptr blk o) = .ok (.f64 v) := by
+  simp [Memory.load, readBytes_cell m blk o 8 v R hm hc,
+    decodeLE_encodeLE, Nat.mod_eq_of_lt hc.2.2]
+
+theorem cell_pf64d (P2 : Block) (po o : Nat)
+    (h : po + o + 8 ≤ P2.length) :
+    Cell P2 (po + o) 8 (pf64d P2 po o) := by
+  have hlen : ((P2.drop (po + o)).take 8).length = 8 := by
+    rw [List.length_take, List.length_drop]
+    omega
+  refine ⟨h, ?_, ?_⟩
+  · simp only [pf64d]
+    rw [encodeLE_decodeLE 8 ((P2.drop (po + o)).take 8) hlen]
+  · simp only [pf64d]
+    have hlt := decodeLE_lt ((P2.drop (po + o)).take 8)
+    rw [hlen] at hlt
+    exact hlt
+
+end Obj.C0
 
 namespace Obj.C0
 open Obj.C0.Gen

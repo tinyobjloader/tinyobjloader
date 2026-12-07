@@ -13,8 +13,6 @@ systemd-run --user --scope \
 
 python3 tools/c2flat.py --check
 
-# GAP 7: differential check of the hand-written ear-loop epsScaleFunc vs C.
-sh tools/epsdiff.sh
 
 if grep -R -n -w -E 'sorry|admit' Obj --include='*.lean'; then
   echo "forbidden placeholder found" >&2
