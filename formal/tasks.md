@@ -20,6 +20,15 @@
 > n==4 models (`N4Decision`, `N4Split`, `N4Top`, `N4Callable`, `N4Bridge`,
 > `PolyCore4*`) still describe the epsilon test; they build, but no longer
 > match the C. The n==3 branch keeps its epsilon status check.
+>
+> **Also retired (2026-12):** `tobj_tess_project` no longer rotates into an
+> in-plane basis around the first corner; it drops the axis of the largest
+> normal component and copies the other two coordinates unchanged, so the
+> exact predicates see the input's own collinearities. The C0 projection
+> models (`ProjectionBasis`, `ProjectionLoop`, `ProjectPrefix*`,
+> `ProjUnified`, `Newell`, `NormalSelect`, `NormalGiven`, `CoordMax*`,
+> `BBoxFallback*`) describe the old projection; they build but no longer
+> match the C.
 
 This file tracks open gaps found by the audit of the Lean C0 formalization.
 It is **not** a claim that the current proofs are unsound: every instruction in

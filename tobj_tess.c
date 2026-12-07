@@ -26,8 +26,6 @@ static void *tobj_memcpy(void *dst, const void *src, size_t n) {
 
 /* Relative epsilon for the 2D "is zero area" test (scaled by polygon size). */
 #define TOBJ_TESS_REL 1e-9
-/* Newell-normal degeneracy threshold (relative to coord magnitude^4). */
-#define TOBJ_TESS_REL_N 1e-18
 /* Largest n handled with on-stack scratch when no buffer/allocator is given. */
 #define TOBJ_TESS_STACK_N 64u
 #define TOBJ_TESS_STACK_BYTES 2048u
