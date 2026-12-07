@@ -1,0 +1,28 @@
+# Self-intersecting rings: no valid triangulation exists. They must still
+# give n-2 triangles with in-range indices and report DEGENERATE.
+# tess-default: expect=degenerate check=count
+# pentagram (every corner convex, winds twice)
+v 0 10 0
+v 6 -8 0
+v -9 3 0
+v 9 3 0
+v -6 -8 0
+f 1 2 3 4 5
+# figure eight
+v 0 0 1
+v 2 2 1
+v 4 0 1
+v 4 2 1
+v 2 0 1
+v 0 2 1
+f 6 7 8 9 10 11
+# square traversed twice
+v 0 0 2
+v 1 0 2
+v 1 1 2
+v 0 1 2
+v 0 0 2
+v 1 0 2
+v 1 1 2
+v 0 1 2
+f 12 13 14 15 16 17 18 19

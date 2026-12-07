@@ -1,0 +1,26 @@
+# Fold-back spikes and repeated corners: still n-2 triangles, reported
+# degenerate, never a crash.
+# tess-default: expect=degenerate check=count
+# square with a spike that runs out and straight back
+v 0 0 0
+v 4 0 0
+v 4 2 0
+v 7 2 0
+v 4 2 0
+v 4 4 0
+v 0 4 0
+f 1 2 3 4 5 6 7
+# consecutive duplicate corner
+v 0 0 1
+v 3 0 1
+v 3 0 1
+v 3 3 1
+v 0 3 1
+f 8 9 10 11 12
+# all corners on one line
+v 0 0 2
+v 1 0 2
+v 2 0 2
+v 3 0 2
+v 4 0 2
+f 13 14 15 16 17

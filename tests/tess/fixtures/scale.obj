@@ -1,0 +1,26 @@
+# Extreme magnitudes inside the exact range of the predicates
+# (|x| in [2^-400, 2^400]).
+# tess-default: expect=ok check=valid
+# concave L at 1e100
+v 0 0 0
+v 2e100 0 0
+v 2e100 1e100 0
+v 1e100 1e100 0
+v 1e100 2e100 0
+v 0 2e100 0
+f 1 2 3 4 5 6
+# concave L at 1e-100
+v 0 0 1e-100
+v 2e-100 0 1e-100
+v 2e-100 1e-100 1e-100
+v 1e-100 1e-100 1e-100
+v 1e-100 2e-100 1e-100
+v 0 2e-100 1e-100
+f 7 8 9 10 11 12
+# large offset, small feature: a dart whose reflex corner is 1 ulp-scale
+# off the base at 1e8 (2 ulp)
+v 100000000 100000000 0
+v 100000001 100000010 0
+v 100000002 100000000 0
+v 100000001 100000000.0000000298023223876953125 0
+f 13 14 15 16

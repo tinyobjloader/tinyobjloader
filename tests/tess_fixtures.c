@@ -1,0 +1,352 @@
+/*
+ * tess_fixtures.c -- regression fixtures for tobj_tess.
+ *
+ * Usage: tess_fixtures FILE.obj...   (run from tests/)
+ *
+ * Each face is loaded untriangulated with the C11 loader and tessellated
+ * directly. Directives in the .obj (comments, so other loaders ignore them):
+ *   # tess-default: expect=ok|degenerate|any check=valid|count [fan]
+ *   # tess: ...          same keys, for the next `f` line only
+ * Checks for every face: n-2 triangles, indices in range, distinct corners,
+ * and, for n <= 1024, identical output with and without the z-order index
+ * (NO_DP both).
+ * `check=valid` (planar faces in a z = const plane) adds, all exact:
+ *   - every triangle has the polygon's orientation and nonzero area;
+ *   - the triangles' signed areas sum exactly to the polygon's;
+ *   - no two triangle edges cross properly (touching is allowed, so
+ *     keyhole faces with doubled bridge edges pass).
+ * `fan` requires the output to be the fan from corner 0.
+ *
+ * Includes tobj_tess.c for its exact predicates and expansion arithmetic.
+ */
+#include "../tobj_tess.c"
+#include "tiny_obj_c.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { EXPECT_ANY, EXPECT_OK, EXPECT_DEGEN };
+enum { CHECK_COUNT, CHECK_VALID };
+
+typedef struct {
+  int expect;
+  int check;
+  int fan;
+} face_spec;
+
+static int g_fail;
+static const char *g_file;
+static size_t g_face;
+
+#define FAIL(...)                                               \
+  do {                                                          \
+    fprintf(stderr, "%s: face %zu: ", g_file, g_face);          \
+    fprintf(stderr, __VA_ARGS__);                               \
+    fputc('\n', stderr);                                        \
+    g_fail++;                                                   \
+  } while (0)
+
+static void parse_spec(const char *s, face_spec *sp) {
+  if (strstr(s, "expect=ok")) sp->expect = EXPECT_OK;
+  if (strstr(s, "expect=degenerate")) sp->expect = EXPECT_DEGEN;
+  if (strstr(s, "expect=any")) sp->expect = EXPECT_ANY;
+  if (strstr(s, "check=valid")) sp->check = CHECK_VALID;
+  if (strstr(s, "check=count")) sp->check = CHECK_COUNT;
+  sp->fan = strstr(s, " fan") != NULL;
+}
+
+/* Per-face specs in `f` line order, read from the file text. */
+static face_spec *read_specs(const char *path, size_t *count) {
+  FILE *fp = fopen(path, "rb");
+  if (!fp) return NULL;
+  size_t cap = 64, n = 0;
+  face_spec *v = malloc(cap * sizeof *v);
+  face_spec def = {EXPECT_ANY, CHECK_COUNT, 0}, pend;
+  int have_pend = 0;
+  char line[4096];
+  while (fgets(line, sizeof line, fp)) {
+    if (!strncmp(line, "# tess-default:", 15)) {
+      parse_spec(line + 15, &def);
+    } else if (!strncmp(line, "# tess:", 7)) {
+      pend = def;
+      pend.fan = 0;
+      parse_spec(line + 7, &pend);
+      have_pend = 1;
+    } else if (line[0] == 'f' && (line[1] == ' ' || line[1] == '\t')) {
+      if (n == cap) v = realloc(v, (cap *= 2) * sizeof *v);
+      v[n++] = have_pend ? pend : def;
+      have_pend = 0;
+    }
+    /* long `f` lines span several fgets chunks; only the first counts */
+    while (!strchr(line, '\n') && fgets(line, sizeof line, fp)) {
+    }
+  }
+  fclose(fp);
+  *count = n;
+  return v;
+}
+
+/* ---- exact checks ------------------------------------------------------ */
+
+static double *g_e;
+static uint32_t g_ecap;
+
+static void e_reserve(uint32_t m) {
+  if (m + 8u > g_ecap) {
+    g_ecap = 2u * (m + 8u);
+    g_e = realloc(g_e, g_ecap * sizeof(double));
+  }
+}
+
+/* e += sign * cross(a, b) */
+static void e_cross(uint32_t *m, const double *a, const double *b, double s) {
+  e_reserve(*m + 4u);
+  tobj_grow_prod(g_e, m, s * a[0], b[1]);
+  tobj_grow_prod(g_e, m, -s * a[1], b[0]);
+}
+
+static int e_sign(uint32_t m) {
+  if (m == 0) return 0;
+  return (g_e[m - 1] > 0.0) - (g_e[m - 1] < 0.0);
+}
+
+static int proper_cross(const double *a, const double *b, const double *c,
+                        const double *d) {
+  int o1 = tobj_orient_sign(a, b, c), o2 = tobj_orient_sign(a, b, d);
+  int o3 = tobj_orient_sign(c, d, a), o4 = tobj_orient_sign(c, d, b);
+  return o1 * o2 < 0 && o3 * o4 < 0;
+}
+
+typedef struct {
+  uint32_t a, b;
+} edge;
+
+/* Proper crossings among triangle edges, through a uniform grid over the
+ * edges' boxes (each edge is filed in every cell its box overlaps). */
+static void check_crossings(const double *p2, const uint32_t *t, uint32_t T,
+                            uint32_t n) {
+  uint32_t E = 3u * T;
+  edge *es = malloc(E * sizeof *es);
+  for (uint32_t i = 0; i < T; i++)
+    for (int j = 0; j < 3; j++) {
+      es[3 * i + j].a = t[3 * i + j];
+      es[3 * i + j].b = t[3 * i + (j + 1) % 3];
+    }
+  double x0 = p2[0], x1 = x0, y0 = p2[1], y1 = y0;
+  for (uint32_t i = 1; i < n; i++) {
+    if (p2[2 * i] < x0) x0 = p2[2 * i];
+    if (p2[2 * i] > x1) x1 = p2[2 * i];
+    if (p2[2 * i + 1] < y0) y0 = p2[2 * i + 1];
+    if (p2[2 * i + 1] > y1) y1 = p2[2 * i + 1];
+  }
+  uint32_t G = 1;
+  while (G * G < n && G < 256) G *= 2;
+  double sx = (x1 - x0) > 0 ? G / (x1 - x0) : 0, sy = (y1 - y0) > 0 ? G / (y1 - y0) : 0;
+  uint32_t *cnt = calloc((size_t)G * G + 1, sizeof *cnt);
+  uint32_t (*box)[4] = malloc(E * sizeof *box);
+  for (uint32_t i = 0; i < E; i++) {
+    const double *a = p2 + 2 * es[i].a, *b = p2 + 2 * es[i].b;
+    double ex0 = a[0] < b[0] ? a[0] : b[0], ex1 = a[0] < b[0] ? b[0] : a[0];
+    double ey0 = a[1] < b[1] ? a[1] : b[1], ey1 = a[1] < b[1] ? b[1] : a[1];
+    uint32_t c0 = (uint32_t)((ex0 - x0) * sx), c1 = (uint32_t)((ex1 - x0) * sx);
+    uint32_t r0 = (uint32_t)((ey0 - y0) * sy), r1 = (uint32_t)((ey1 - y0) * sy);
+    if (c1 >= G) c1 = G - 1;
+    if (r1 >= G) r1 = G - 1;
+    if (c0 > c1) c0 = c1;
+    if (r0 > r1) r0 = r1;
+    box[i][0] = c0, box[i][1] = c1, box[i][2] = r0, box[i][3] = r1;
+    for (uint32_t r = r0; r <= r1; r++)
+      for (uint32_t c = c0; c <= c1; c++) cnt[r * G + c + 1]++;
+  }
+  for (uint32_t i = 0; i < G * G; i++) cnt[i + 1] += cnt[i];
+  uint32_t *cell = malloc((cnt[G * G] + 1) * sizeof *cell);
+  uint32_t *fill = calloc((size_t)G * G, sizeof *fill);
+  for (uint32_t i = 0; i < E; i++)
+    for (uint32_t r = box[i][2]; r <= box[i][3]; r++)
+      for (uint32_t c = box[i][0]; c <= box[i][1]; c++)
+        cell[cnt[r * G + c] + fill[r * G + c]++] = i;
+  uint32_t found = 0;
+  for (uint32_t k = 0; k < G * G && !found; k++)
+    for (uint32_t u = cnt[k]; u < cnt[k + 1] && !found; u++)
+      for (uint32_t v = u + 1; v < cnt[k + 1]; v++) {
+        edge e1 = es[cell[u]], e2 = es[cell[v]];
+        if (e1.a == e2.a || e1.a == e2.b || e1.b == e2.a || e1.b == e2.b)
+          continue;
+        if (proper_cross(p2 + 2 * e1.a, p2 + 2 * e1.b, p2 + 2 * e2.a,
+                         p2 + 2 * e2.b)) {
+          FAIL("edges %u-%u and %u-%u cross", e1.a, e1.b, e2.a, e2.b);
+          found = 1;
+          break;
+        }
+      }
+  free(fill);
+  free(cell);
+  free(box);
+  free(cnt);
+  free(es);
+}
+
+static void check_valid(const double *p3, uint32_t n, const uint32_t *t,
+                        uint32_t T) {
+  double *p2 = malloc(2 * sizeof(double) * n);
+  for (uint32_t i = 0; i < n; i++) {
+    p2[2 * i] = p3[3 * i];
+    p2[2 * i + 1] = p3[3 * i + 1];
+    if (p3[3 * i + 2] != p3[2]) {
+      FAIL("check=valid needs a z = const face");
+      free(p2);
+      return;
+    }
+  }
+  uint32_t m = 0;
+  for (uint32_t i = 0; i < n; i++)
+    e_cross(&m, p2 + 2 * i, p2 + 2 * ((i + 1) % n), 1.0);
+  int ws = e_sign(m);
+  if (ws == 0) FAIL("polygon has zero area");
+  for (uint32_t i = 0; i < T; i++) {
+    const double *a = p2 + 2 * t[3 * i], *b = p2 + 2 * t[3 * i + 1],
+                 *c = p2 + 2 * t[3 * i + 2];
+    int o = tobj_orient_sign(a, b, c);
+    if (o != ws) {
+      FAIL("triangle %u orientation %d, polygon %d", i, o, ws);
+      break;
+    }
+    e_cross(&m, a, b, -1.0);
+    e_cross(&m, b, c, -1.0);
+    e_cross(&m, c, a, -1.0);
+  }
+  if (e_sign(m) != 0) FAIL("triangle areas do not sum to the polygon area");
+  check_crossings(p2, t, T, n);
+  free(p2);
+}
+
+/* ---- driver ------------------------------------------------------------ */
+
+static unsigned char *g_scratch;
+static size_t g_scratch_cap;
+static uint32_t *g_out, *g_out2;
+static uint32_t g_out_cap;
+
+static tobj_tess_result tess(const double *p, uint32_t n, uint32_t flags,
+                             size_t scratch, uint32_t *out) {
+  tobj_tess_desc_d d;
+  memset(&d, 0, sizeof d);
+  d.points = p;
+  d.n = n;
+  d.flags = flags;
+  d.out_indices = out;
+  d.out_cap = 3u * n;
+  d.scratch = g_scratch;
+  d.scratch_size = scratch;
+  tobj_tess_result r;
+  tobj_tess_polygon_d(&d, &r);
+  return r;
+}
+
+static void check_face(const double *p, uint32_t n, face_spec sp) {
+  size_t need = tobj_tess_scratch_size_dp(n);
+  if (need > g_scratch_cap) {
+    g_scratch_cap = need;
+    g_scratch = realloc(g_scratch, need);
+  }
+  if (3u * n > g_out_cap) {
+    g_out_cap = 3u * n;
+    g_out = realloc(g_out, g_out_cap * sizeof *g_out);
+    g_out2 = realloc(g_out2, g_out_cap * sizeof *g_out2);
+  }
+  tobj_tess_result r = tess(p, n, 0, need, g_out);
+  if (r.num_triangles != n - 2) {
+    FAIL("%u triangles for %u corners", r.num_triangles, n);
+    return;
+  }
+  if (sp.expect == EXPECT_OK && r.status != TOBJ_TESS_OK)
+    FAIL("status %d, expected OK", (int)r.status);
+  if (sp.expect == EXPECT_DEGEN && r.status != TOBJ_TESS_DEGENERATE_BESTEFFORT)
+    FAIL("status %d, expected DEGENERATE", (int)r.status);
+  for (uint32_t i = 0; i < r.num_triangles; i++) {
+    uint32_t a = g_out[3 * i], b = g_out[3 * i + 1], c = g_out[3 * i + 2];
+    if (a >= n || b >= n || c >= n || a == b || b == c || a == c) {
+      FAIL("bad triangle %u (%u %u %u)", i, a, b, c);
+      return;
+    }
+  }
+  if (sp.fan)
+    for (uint32_t i = 0; i < r.num_triangles; i++)
+      if (g_out[3 * i] != 0 || g_out[3 * i + 1] != i + 1 ||
+          g_out[3 * i + 2] != i + 2) {
+        FAIL("not the fan from corner 0");
+        break;
+      }
+  if (sp.check == CHECK_VALID) check_valid(p, n, g_out, r.num_triangles);
+
+  /* The linear search is quadratic or worse on the large worst-case
+   * fixtures; tess_tester covers the equivalence on big random rings. */
+  if (n > 1024u) return;
+  tobj_tess_result a = tess(p, n, TOBJ_TESS_FLAG_NO_DP, tobj_tess_scratch_size(n), g_out2);
+  tobj_tess_result b = tess(p, n, TOBJ_TESS_FLAG_NO_DP, need, g_out);
+  if (a.status != b.status ||
+      memcmp(g_out, g_out2, 3u * sizeof(uint32_t) * a.num_triangles) != 0)
+    FAIL("z-order and linear ear search differ");
+}
+
+static int run_file(const char *path) {
+  g_file = path;
+  size_t nspec = 0;
+  face_spec *spec = read_specs(path, &nspec);
+  if (!spec) {
+    fprintf(stderr, "%s: cannot read\n", path);
+    return 1;
+  }
+  tobj_load_config cfg = tobj_default_config();
+  cfg.triangulate = false;
+  tobj_scene_d sc;
+  tobj_result lr = tobj_load_obj_from_file_d(&sc, path, &cfg, NULL);
+  if (lr != TOBJ_OK) {
+    fprintf(stderr, "%s: load failed: %s\n", path, tobj_result_string(lr));
+    free(spec);
+    return 1;
+  }
+  size_t face = 0, faces = 0;
+  double *p = NULL;
+  size_t pcap = 0;
+  for (size_t s = 0; s < sc.num_shapes; s++) {
+    const tobj_mesh_d *mesh = &sc.shapes[s].mesh;
+    size_t off = 0;
+    for (size_t f = 0; f < mesh->num_faces; f++, face++) {
+      uint32_t n = mesh->num_face_vertices[f];
+      g_face = face;
+      if (n > pcap) {
+        pcap = n;
+        p = realloc(p, 3 * sizeof(double) * pcap);
+      }
+      for (uint32_t i = 0; i < n; i++) {
+        int vi = mesh->indices[off + i].vertex_index;
+        for (int c = 0; c < 3; c++) p[3 * i + c] = sc.attrib.vertices.ptr[3 * vi + c];
+      }
+      off += n;
+      face_spec sp = face < nspec ? spec[face] : (face_spec){EXPECT_ANY, CHECK_COUNT, 0};
+      if (n >= 3) check_face(p, n, sp);
+      faces++;
+    }
+  }
+  if (faces != nspec)
+    fprintf(stderr, "%s: %zu faces loaded, %zu f lines\n", path, faces, nspec),
+        g_fail++;
+  printf("%-44s %5zu faces\n", path, faces);
+  free(p);
+  free(spec);
+  tobj_scene_free_d(&sc);
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  int bad = 0;
+  for (int i = 1; i < argc; i++) bad |= run_file(argv[i]);
+  if (bad || g_fail) {
+    fprintf(stderr, "tess_fixtures: %d failure(s)\n", g_fail + bad);
+    return 1;
+  }
+  printf("tess_fixtures: ok\n");
+  return 0;
+}
