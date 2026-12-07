@@ -632,6 +632,27 @@ static void test_zorder_large_comb(void) {
   z_same(p, m);
 }
 
+/* Corner 3 sits 1e-8 (in doubled area) off edge 1-2, so the only internal
+ * diagonal 1-3 has a thin triangle. The old epsilon test rejected both
+ * diagonals and took the shorter one, 0-2, which runs outside (triangle
+ * (0,2,3) turns against (0,1,2)); exact signs keep 1-3 and report OK. */
+static void test_quad_exact_thin(void) {
+  double p[] = {-6, 1, 0, -7, -9, 0, -6, 5, 0,
+                -6.221027413591717, 1.9056161996119416, 0};
+  tobj_tess_result r = run_d(p, 4);
+  TEST_CHECK(r.status == TOBJ_TESS_OK && r.num_triangles == 2);
+  int has13 = 0;
+  for (uint32_t t = 0; t < 2; t++) {
+    int c1 = 0, c3 = 0;
+    for (int j = 0; j < 3; j++) {
+      c1 |= g_out[3 * t + j] == 1;
+      c3 |= g_out[3 * t + j] == 3;
+    }
+    has13 += c1 && c3;
+  }
+  TEST_CHECK_(has13 == 2, "both triangles use diagonal 1-3");
+}
+
 TEST_LIST = {
     {"n_too_small", test_n_too_small},
     {"triangle", test_triangle},
@@ -660,4 +681,5 @@ TEST_LIST = {
     {"dp_nonplanar", test_dp_nonplanar},
     {"zorder_identical", test_zorder_identical},
     {"zorder_large_comb", test_zorder_large_comb},
+    {"quad_exact_thin", test_quad_exact_thin},
     {NULL, NULL}};

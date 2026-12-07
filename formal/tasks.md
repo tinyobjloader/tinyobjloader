@@ -13,6 +13,13 @@
 > oracle), and `Obj/TessDP.lean` (the small-face DP returns exactly the
 > minimum-cost triangulation). Open: the two ears theorem, and a MiniC refinement of the new loop
 > against `Obj.TessEar.run`.
+>
+> **Also retired (2026-12):** the n==4 branch of `tobj_tess_polygon_core`
+> now chooses the diagonal from exact `tobj_orient_sign` signs, not from
+> `tobj_orient2d` values compared against `scale^2 * TOBJ_TESS_REL`. The C0
+> n==4 models (`N4Decision`, `N4Split`, `N4Top`, `N4Callable`, `N4Bridge`,
+> `PolyCore4*`) still describe the epsilon test; they build, but no longer
+> match the C. The n==3 branch keeps its epsilon status check.
 
 This file tracks open gaps found by the audit of the Lean C0 formalization.
 It is **not** a claim that the current proofs are unsound: every instruction in

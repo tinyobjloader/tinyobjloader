@@ -242,20 +242,20 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
     status = ar <= scale * scale * TOBJ_TESS_REL ? TOBJ_TESS_DEGENERATE_BESTEFFORT
                                                  : TOBJ_TESS_OK;
   } else if (n == 4) {
-    double scale;
-    double eps;
-    scale = tobj_tess_scale2d(w->p2d, n);
-    eps = scale * scale * TOBJ_TESS_REL;
+    /* Exact signs: diagonal 0-2 is internal iff (0,1,2) and (0,2,3) turn
+     * the same way and neither is degenerate; likewise 1-3. */
     const double *p0 = &w->p2d[0], *p1 = &w->p2d[2], *p2 = &w->p2d[4],
                  *p3 = &w->p2d[6];
-    double o012 = tobj_orient2d(p0, p1, p2);
-    double o023 = tobj_orient2d(p0, p2, p3);
-    double o123 = tobj_orient2d(p1, p2, p3);
-    double o130 = tobj_orient2d(p1, p3, p0);
-    int d02 = (tobj_dabs(o012) > eps && tobj_dabs(o023) > eps &&
-               ((o012 > 0) == (o023 > 0)));
-    int d13 = (tobj_dabs(o123) > eps && tobj_dabs(o130) > eps &&
-               ((o123 > 0) == (o130 > 0)));
+    int o012;
+    int o023;
+    int o123;
+    int o130;
+    o012 = tobj_orient_sign(p0, p1, p2);
+    o023 = tobj_orient_sign(p0, p2, p3);
+    o123 = tobj_orient_sign(p1, p2, p3);
+    o130 = tobj_orient_sign(p1, p3, p0);
+    int d02 = o012 != 0 && o012 == o023;
+    int d13 = o123 != 0 && o123 == o130;
     int split02;
     status = TOBJ_TESS_OK;
     if (d02 && !d13) {
@@ -387,20 +387,20 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
     status = ar <= scale * scale * TOBJ_TESS_REL ? TOBJ_TESS_DEGENERATE_BESTEFFORT
                                                  : TOBJ_TESS_OK;
   } else if (n == 4) {
-    double scale;
-    double eps;
-    scale = tobj_tess_scale2d(w.p2d, n);
-    eps = scale * scale * TOBJ_TESS_REL;
+    /* Exact signs: diagonal 0-2 is internal iff (0,1,2) and (0,2,3) turn
+     * the same way and neither is degenerate; likewise 1-3. */
     const double *p0 = &w.p2d[0], *p1 = &w.p2d[2], *p2 = &w.p2d[4],
                  *p3 = &w.p2d[6];
-    double o012 = tobj_orient2d(p0, p1, p2);
-    double o023 = tobj_orient2d(p0, p2, p3);
-    double o123 = tobj_orient2d(p1, p2, p3);
-    double o130 = tobj_orient2d(p1, p3, p0);
-    int d02 = (tobj_dabs(o012) > eps && tobj_dabs(o023) > eps &&
-               ((o012 > 0) == (o023 > 0)));
-    int d13 = (tobj_dabs(o123) > eps && tobj_dabs(o130) > eps &&
-               ((o123 > 0) == (o130 > 0)));
+    int o012;
+    int o023;
+    int o123;
+    int o130;
+    o012 = tobj_orient_sign(p0, p1, p2);
+    o023 = tobj_orient_sign(p0, p2, p3);
+    o123 = tobj_orient_sign(p1, p2, p3);
+    o130 = tobj_orient_sign(p1, p3, p0);
+    int d02 = o012 != 0 && o012 == o023;
+    int d13 = o123 != 0 && o123 == o130;
     int split02;
     status = TOBJ_TESS_OK;
     if (d02 && !d13) {
