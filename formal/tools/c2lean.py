@@ -115,6 +115,15 @@ FUNCTIONS = [
     "tobj_tess_penalty_d",
     "tobj_tess_try_dp_f",
     "tobj_tess_try_dp_d",
+    "tobj_tess_z_bytes",
+    "tobj_tess_zq",
+    "tobj_tess_spread",
+    "tobj_tess_zkey",
+    "tobj_tess_z_sift",
+    "tobj_tess_z_build",
+    "tobj_tess_z_unlink",
+    "tobj_tess_ear_blocks",
+    "tobj_tess_ear_z",
 ]
 
 # String literals live in one read-only block at this index.

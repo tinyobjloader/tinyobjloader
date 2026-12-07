@@ -506,8 +506,11 @@ static void test_dp_fallbacks(void) {
     TEST_CHECK_(r.status == TOBJ_TESS_OK && r.num_triangles == 4, "mode %d", mode);
   }
   TEST_CHECK(tobj_tess_scratch_size_dp(6) > tobj_tess_scratch_size(6));
-  TEST_CHECK(tobj_tess_scratch_size_dp(100) - tobj_tess_scratch_size(100) ==
+  TEST_CHECK(tobj_tess_scratch_size_dp(40) - tobj_tess_scratch_size(40) ==
              tobj_tess_scratch_size_dp(16) - tobj_tess_scratch_size(16));
+  for (uint32_t n = 3; n < 300; n++)
+    TEST_CHECK_(tobj_tess_scratch_size_dp(n + 1) >= tobj_tess_scratch_size_dp(n),
+                "monotone at %u", n);
 }
 
 /* Warped (non-planar) hexagon: DP judges shape in 3D and stays valid. */
@@ -561,6 +564,61 @@ static void test_float_variant(void) {
   TEST_CHECK(r.num_triangles == 3);
 }
 
+/* The z-order ear search only prunes candidates, so with and without its
+ * index (full vs plain scratch) the output must be bit-identical, on simple
+ * and on self-intersecting rings alike. */
+static uint32_t g_out2[3 * MAXN];
+static void z_same(const double *p, uint32_t n) {
+  tobj_tess_result a = run_d_opts(p, n, TOBJ_TESS_FLAG_NO_DP,
+                                  tobj_tess_scratch_size(n));
+  memcpy(g_out2, g_out, sizeof(uint32_t) * 3u * a.num_triangles);
+  tobj_tess_result b = run_d_opts(p, n, TOBJ_TESS_FLAG_NO_DP, sizeof g_scratch);
+  TEST_CHECK_(a.status == b.status && a.num_triangles == b.num_triangles,
+              "n=%u status %d/%d", n, a.status, b.status);
+  TEST_CHECK_(memcmp(g_out2, g_out, sizeof(uint32_t) * 3u * a.num_triangles) == 0,
+              "n=%u identical triangles", n);
+}
+
+static void test_zorder_identical(void) {
+  static double p[3 * 2048];
+  for (int iter = 0; iter < 60; iter++) {
+    uint32_t n = 64 + rnd(1500);
+    for (uint32_t i = 0; i < n; i++) {
+      double a = 2.0 * 3.14159265358979323846 * (i + 0.5) / n;
+      double rr = 100.0 + (double)rnd(5000);
+      p[3 * i] = floor(rr * cos(a) + 0.5);
+      p[3 * i + 1] = floor(rr * sin(a) + 0.5);
+      p[3 * i + 2] = 0;
+    }
+    z_same(p, n);
+    for (uint32_t i = 0; i < n; i++) { /* arbitrary, mostly non-simple */
+      p[3 * i] = (double)rnd(200);
+      p[3 * i + 1] = (double)rnd(200);
+    }
+    z_same(p, n);
+  }
+}
+
+/* A 2000-corner comb must stay valid through the z-order path. */
+static void test_zorder_large_comb(void) {
+  static double p[3 * 2100];
+  uint32_t k = 500, m = 0;
+#define PUT(X, Y) (p[3 * m] = (X), p[3 * m + 1] = (Y), p[3 * m + 2] = 0, m++)
+  PUT(0, 0);
+  PUT(4.0 * k, 0);
+  for (uint32_t t = k; t-- > 0;) {
+    PUT(4.0 * t + 3, 100);
+    PUT(4.0 * t + 2, 100);
+    PUT(4.0 * t + 2, 10);
+    if (t > 0) PUT(4.0 * t + 0, 10);
+  }
+  PUT(0, 10);
+#undef PUT
+  TEST_CHECK(tobj_tess_scratch_size_dp(m) <= sizeof g_scratch);
+  check_valid_simple(p, m);
+  z_same(p, m);
+}
+
 TEST_LIST = {
     {"n_too_small", test_n_too_small},
     {"triangle", test_triangle},
@@ -587,4 +645,6 @@ TEST_LIST = {
     {"dp_beats_fan", test_dp_beats_fan},
     {"dp_fallbacks", test_dp_fallbacks},
     {"dp_nonplanar", test_dp_nonplanar},
+    {"zorder_identical", test_zorder_identical},
+    {"zorder_large_comb", test_zorder_large_comb},
     {NULL, NULL}};

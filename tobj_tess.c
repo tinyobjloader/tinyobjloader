@@ -69,6 +69,12 @@ typedef struct {
   double *dpq;     /* n*n DP quality, or NULL when DP scratch is absent */
   uint8_t *dpk;    /* n*n DP split corner */
   uint8_t *dpv;    /* n*n chord validity */
+  uint32_t *zk;    /* n Morton keys, or NULL when the z index is absent */
+  uint32_t *zn;    /* n next in key order */
+  uint32_t *zp;    /* n previous in key order */
+  double zx0;
+  double zy0;
+  double zinv;
 } tobj_tess_work;
 
 static size_t tobj_tess_align(size_t x, size_t a) {
@@ -91,11 +97,17 @@ static size_t tobj_tess_dp_bytes(uint32_t n) {
   return tobj_tess_align(nn * sizeof(double), 16) + 2u * tobj_tess_align(nn, 16);
 }
 
+static size_t tobj_tess_z_bytes(uint32_t n) {
+  if (n < TOBJ_TESS_Z_MIN) return 0;
+  return 3u * tobj_tess_align((size_t)n * sizeof(uint32_t), 16);
+}
+
 /* Monotone in n, so a buffer sized for the largest face of a mesh enables
  * the DP path for every smaller face too. */
 size_t tobj_tess_scratch_size_dp(uint32_t n) {
   uint32_t m = n < TOBJ_TESS_DP_MAX ? n : TOBJ_TESS_DP_MAX;
-  return tobj_tess_scratch_size(n) + tobj_tess_dp_bytes(m);
+  return tobj_tess_scratch_size(n) + tobj_tess_dp_bytes(m) +
+         tobj_tess_z_bytes(n);
 }
 
 static int tobj_tess_work_bind(tobj_tess_work *w, void *scratch, size_t size,
@@ -123,6 +135,19 @@ static int tobj_tess_work_bind(tobj_tess_work *w, void *scratch, size_t size,
     w->dpk = base + off;
     off += tobj_tess_align(nn, 16);
     w->dpv = base + off;
+    off += tobj_tess_align(nn, 16);
+  }
+  w->zk = NULL;
+  w->zn = NULL;
+  w->zp = NULL;
+  size_t zb = tobj_tess_z_bytes(n);
+  if (zb != 0 && size >= tobj_tess_scratch_size(n) + dpb + zb) {
+    size_t q = tobj_tess_align(sn * sizeof(uint32_t), 16);
+    w->zk = (uint32_t *)(base + off);
+    off += q;
+    w->zn = (uint32_t *)(base + off);
+    off += q;
+    w->zp = (uint32_t *)(base + off);
   }
   return 1;
 }
@@ -338,6 +363,144 @@ static void tobj_tess_clip(tobj_tess_work *w, uint32_t *out, uint32_t *k,
   tobj_tess_set_reflex(w, next, !tobj_tess_convex_at(w, next, ws));
 }
 
+/* ----------------------------------------------------------------------- */
+/* z-order index for the ear search (pruning only; tests stay exact)       */
+/* ----------------------------------------------------------------------- */
+
+#define TOBJ_TESS_Z_NONE 0xffffffffu
+
+/* Monotone non-decreasing in v, so a point inside a closed box quantises
+ * inside the quantised box, and its Morton key lies between the keys of
+ * the box's low and high corners. */
+static uint32_t tobj_tess_zq(double v, double lo, double inv) {
+  double t = (v - lo) * inv;
+  double acc = 0.0, step = 16384.0;
+  uint32_t q = 0u;
+  for (uint32_t bit = 16384u; bit != 0u; bit >>= 1) {
+    if (t >= acc + step) {
+      acc = acc + step;
+      q |= bit;
+    }
+    step = step * 0.5;
+  }
+  return q; /* floor(t) clamped to [0, 32767], computed without a cast */
+}
+
+static uint32_t tobj_tess_spread(uint32_t x) {
+  x = (x | (x << 8)) & 0x00FF00FFu;
+  x = (x | (x << 4)) & 0x0F0F0F0Fu;
+  x = (x | (x << 2)) & 0x33333333u;
+  x = (x | (x << 1)) & 0x55555555u;
+  return x;
+}
+
+static uint32_t tobj_tess_zkey(tobj_tess_work *w, double x, double y) {
+  return tobj_tess_spread(tobj_tess_zq(x, w->zx0, w->zinv)) |
+         (tobj_tess_spread(tobj_tess_zq(y, w->zy0, w->zinv)) << 1);
+}
+
+static void tobj_tess_z_sift(const uint32_t *key, uint32_t *a, uint32_t i,
+                             uint32_t m) {
+  for (;;) {
+    uint32_t c = 2u * i + 1u;
+    if (c >= m) return;
+    if (c + 1u < m && key[a[c + 1u]] > key[a[c]]) c = c + 1u;
+    if (key[a[c]] <= key[a[i]]) return;
+    uint32_t t = a[i];
+    a[i] = a[c];
+    a[c] = t;
+    i = c;
+  }
+}
+
+static void tobj_tess_z_build(tobj_tess_work *w, uint32_t n) {
+  double x0 = w->p2d[0], x1 = x0, y0 = w->p2d[1], y1 = y0;
+  for (uint32_t i = 1; i < n; i++) {
+    double x = w->p2d[2 * i], y = w->p2d[2 * i + 1];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  double ext = x1 - x0 > y1 - y0 ? x1 - x0 : y1 - y0;
+  w->zx0 = x0;
+  w->zy0 = y0;
+  w->zinv = ext > 0.0 ? 32767.0 / ext : 0.0;
+  uint32_t *ord = w->zp;
+  for (uint32_t i = 0; i < n; i++) {
+    w->zk[i] = tobj_tess_zkey(w, w->p2d[2 * i], w->p2d[2 * i + 1]);
+    ord[i] = i;
+  }
+  for (uint32_t i = n / 2u; i > 0; i--) tobj_tess_z_sift(w->zk, ord, i - 1u, n);
+  for (uint32_t m = n; m > 1; m--) {
+    uint32_t t = ord[0];
+    ord[0] = ord[m - 1u];
+    ord[m - 1u] = t;
+    tobj_tess_z_sift(w->zk, ord, 0, m - 1u);
+  }
+  for (uint32_t i = 0; i + 1u < n; i++) w->zn[ord[i]] = ord[i + 1u];
+  w->zn[ord[n - 1u]] = TOBJ_TESS_Z_NONE;
+  uint32_t prev = TOBJ_TESS_Z_NONE;
+  for (uint32_t v = ord[0]; v != TOBJ_TESS_Z_NONE; v = w->zn[v]) {
+    w->zp[v] = prev;
+    prev = v;
+  }
+}
+
+static void tobj_tess_z_unlink(tobj_tess_work *w, uint32_t i) {
+  uint32_t a = w->zp[i], b = w->zn[i];
+  if (a != TOBJ_TESS_Z_NONE) w->zn[a] = b;
+  if (b != TOBJ_TESS_Z_NONE) w->zp[b] = a;
+}
+
+/* Corner r blocks the candidate ear (prev, cur, next) with bounding box
+ * bb = {x0, y0, x1, y1}. */
+static int tobj_tess_ear_blocks(tobj_tess_work *w, uint32_t r, uint32_t prev,
+                                uint32_t cur, uint32_t next, int ws,
+                                const double *bb) {
+  if (r == prev || r == cur || r == next) return 0;
+  if (!tobj_tess_is_reflex(w, r)) return 0;
+  const double *pr = tobj_tess_pt(w, r);
+  if (pr[0] < bb[0] || pr[1] < bb[1] || pr[0] > bb[2] || pr[1] > bb[3])
+    return 0;
+  const double *pp = tobj_tess_pt(w, prev);
+  const double *pn = tobj_tess_pt(w, next);
+  if ((pr[0] == pp[0] && pr[1] == pp[1]) || (pr[0] == pn[0] && pr[1] == pn[1]))
+    return 0;
+  return tobj_in_tri_closed(pr, pp, tobj_tess_pt(w, cur), pn, ws);
+}
+
+/* The exact ear test of tobj_tess_ear_kind for a strictly convex corner,
+ * visiting only the live corners whose keys fall in the triangle's box. */
+static int tobj_tess_ear_z(tobj_tess_work *w, uint32_t cur, int ws) {
+  uint32_t prev = w->prv[cur], next = w->nxt[cur];
+  const double *pp = tobj_tess_pt(w, prev);
+  const double *pc = tobj_tess_pt(w, cur);
+  const double *pn = tobj_tess_pt(w, next);
+  double x0 = pp[0], x1 = pp[0], y0 = pp[1], y1 = pp[1];
+  if (pc[0] < x0) x0 = pc[0];
+  if (pc[0] > x1) x1 = pc[0];
+  if (pn[0] < x0) x0 = pn[0];
+  if (pn[0] > x1) x1 = pn[0];
+  if (pc[1] < y0) y0 = pc[1];
+  if (pc[1] > y1) y1 = pc[1];
+  if (pn[1] < y0) y0 = pn[1];
+  if (pn[1] > y1) y1 = pn[1];
+  double bb[4];
+  bb[0] = x0;
+  bb[1] = y0;
+  bb[2] = x1;
+  bb[3] = y1;
+  uint32_t lo = tobj_tess_zkey(w, x0, y0), hi = tobj_tess_zkey(w, x1, y1);
+  for (uint32_t r = w->zn[cur]; r != TOBJ_TESS_Z_NONE && w->zk[r] <= hi;
+       r = w->zn[r])
+    if (tobj_tess_ear_blocks(w, r, prev, cur, next, ws, bb)) return 0;
+  for (uint32_t r = w->zp[cur]; r != TOBJ_TESS_Z_NONE && w->zk[r] >= lo;
+       r = w->zp[r])
+    if (tobj_tess_ear_blocks(w, r, prev, cur, next, ws, bb)) return 0;
+  return 1;
+}
+
 /* Ear test with exact predicates. Returns 1 for a valid ear, 2 for a
  * removable degenerate spike (collinear fold-back), 0 otherwise. */
 static int tobj_tess_ear_kind(tobj_tess_work *w, uint32_t cur, int ws) {
@@ -348,6 +511,7 @@ static int tobj_tess_ear_kind(tobj_tess_work *w, uint32_t cur, int ws) {
   int o = ws * tobj_orient_sign(pp, pc, pn);
   if (o < 0) return 0;
   if (o == 0) return tobj_between(pp, pc, pn) ? 0 : 2;
+  if (w->zk != NULL) return tobj_tess_ear_z(w, cur, ws);
   for (uint32_t r = w->nxt[next]; r != prev; r = w->nxt[r]) {
     if (!tobj_tess_is_reflex(w, r)) continue;
     const double *pr = tobj_tess_pt(w, r);
@@ -503,6 +667,7 @@ static tobj_tess_status tobj_tess_run2d(tobj_tess_work *w, uint32_t n,
   /* All turns agree yet the ring winds more than once: self-intersecting. */
   tobj_tess_status status =
       nonconvex == 0 ? TOBJ_TESS_DEGENERATE_BESTEFFORT : TOBJ_TESS_OK;
+  if (w->zk != NULL) tobj_tess_z_build(w, n);
   uint32_t remaining = n;
   uint32_t cur = 0;
   uint32_t guard = 0;
@@ -520,8 +685,9 @@ static tobj_tess_status tobj_tess_run2d(tobj_tess_work *w, uint32_t n,
       uint32_t next = w->nxt[cur];
       if (kind == 2) status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
       tobj_tess_clip(w, out, &k, cur, ws);
+      if (w->zk != NULL) tobj_tess_z_unlink(w, cur);
       remaining--;
-      cur = next;
+      cur = w->nxt[next];
       guard = 0;
       relax = 0;
       continue;

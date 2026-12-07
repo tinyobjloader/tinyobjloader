@@ -50,6 +50,15 @@ enum {
 #define TOBJ_TESS_DP_MAX 16u
 #endif
 
+/* Ear clipping of faces with at least TOBJ_TESS_Z_MIN corners finds the
+ * reflex corners near a candidate ear through a z-order (Morton) index,
+ * when the scratch buffer has room for it (tobj_tess_scratch_size_dp).
+ * Only the search is pruned; the ear test stays exact, so the output is
+ * identical to the linear search. */
+#ifndef TOBJ_TESS_Z_MIN
+#define TOBJ_TESS_Z_MIN 64u
+#endif
+
 /* Optional allocator (used only when scratch / out_indices are not supplied). */
 typedef struct tobj_tess_allocator {
   void *(*alloc)(void *ud, size_t size);
@@ -61,8 +70,8 @@ typedef struct tobj_tess_allocator {
  * dynamic allocation. Pure function. */
 size_t tobj_tess_scratch_size(uint32_t n);
 
-/* Scratch size that also enables the DP path for n <= TOBJ_TESS_DP_MAX
- * (equals tobj_tess_scratch_size(n) for larger n). */
+/* Scratch size that also enables the DP path for n <= TOBJ_TESS_DP_MAX and
+ * the z-order ear search for n >= TOBJ_TESS_Z_MIN. Monotone in n. */
 size_t tobj_tess_scratch_size_dp(uint32_t n);
 
 typedef struct tobj_tess_result {
