@@ -367,6 +367,159 @@ static void test_exact_near_diagonal(void) {
   }
 }
 
+/* ---------------------------------------------------------------------- */
+/* DP (optimal small-face triangulation)                                   */
+/* ---------------------------------------------------------------------- */
+
+static double quality3(const double *p, uint32_t a, uint32_t b, uint32_t c) {
+  double ux = p[3 * b] - p[3 * a], uy = p[3 * b + 1] - p[3 * a + 1],
+         uz = p[3 * b + 2] - p[3 * a + 2];
+  double vx = p[3 * c] - p[3 * a], vy = p[3 * c + 1] - p[3 * a + 1],
+         vz = p[3 * c + 2] - p[3 * a + 2];
+  double wx = vx - ux, wy = vy - uy, wz = vz - uz;
+  double cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+  double s = ux * ux + uy * uy + uz * uz + vx * vx + vy * vy + vz * vz +
+             wx * wx + wy * wy + wz * wz;
+  return (s * s) / (cx * cx + cy * cy + cz * cz);
+}
+
+static double total_penalty(const double *p, const uint32_t *t, uint32_t T) {
+  double m = 0;
+  for (uint32_t i = 0; i < T; i++) m += quality3(p, t[3 * i], t[3 * i + 1], t[3 * i + 2]);
+  return m;
+}
+
+/* Brute force over every triangulation of the index polygon i..j; a
+ * triangle (i,m,j) is admissible when it has the polygon's orientation, no
+ * other vertex lies in it (closed), and its edges cross no polygon edge.
+ * Returns the least achievable total penalty, or -1. */
+static const double *g_bp;
+static uint32_t g_bn;
+static int g_bs;
+static int tri_admissible(uint32_t i, uint32_t m, uint32_t j) {
+  const double *p = g_bp;
+  if (sgn64(orient_i(p, i, m, j)) != g_bs) return 0;
+  for (uint32_t r = 0; r < g_bn; r++) {
+    if (r == i || r == m || r == j) continue;
+    if (g_bs * sgn64(orient_i(p, i, m, r)) >= 0 &&
+        g_bs * sgn64(orient_i(p, m, j, r)) >= 0 &&
+        g_bs * sgn64(orient_i(p, j, i, r)) >= 0)
+      return 0;
+  }
+  uint32_t e[3][2] = {{i, m}, {m, j}, {j, i}};
+  for (int k = 0; k < 3; k++)
+    for (uint32_t r = 0; r < g_bn; r++)
+      if (proper_cross(p, e[k][0], e[k][1], r, (r + 1) % g_bn)) return 0;
+  return 1;
+}
+static double brute(uint32_t i, uint32_t j) {
+  if (j < i + 2) return 0;
+  double best = -1;
+  for (uint32_t m = i + 1; m < j; m++) {
+    if (!tri_admissible(i, m, j)) continue;
+    double l = brute(i, m), r = brute(m, j);
+    if (l < 0 || r < 0) continue;
+    double q = l + r + quality3(g_bp, i, m, j);
+    if (best < 0 || q < best) best = q;
+  }
+  return best;
+}
+
+static void test_dp_optimal_vs_brute(void) {
+  static double p[3 * 16];
+  int compared = 0;
+  for (int iter = 0; iter < 300; iter++) {
+    uint32_t n = 5 + rnd(5), m = 0;
+    for (uint32_t i = 0; i < n; i++) {
+      double a = 2.0 * 3.14159265358979323846 * (i + 0.5) / n;
+      double rr = 20.0 + (double)rnd(200);
+      p[3 * m] = floor(rr * cos(a) + 0.5);
+      p[3 * m + 1] = floor(rr * sin(a) + 0.5);
+      p[3 * m + 2] = 0;
+      m++;
+    }
+    int ok = 1;
+    for (uint32_t i = 0; i < m && ok; i++) {
+      uint32_t j = (i + 1) % m;
+      if ((int64_t)p[3 * i] * (int64_t)p[3 * j + 1] -
+              (int64_t)p[3 * j] * (int64_t)p[3 * i + 1] <=
+          0)
+        ok = 0;
+    }
+    if (!ok) continue;
+    check_valid_simple(p, m);
+    tobj_tess_result r = run_d(p, m);
+    g_bp = p;
+    g_bn = m;
+    g_bs = 1;
+    double want = brute(0, m - 1);
+    double got = total_penalty(p, g_out, r.num_triangles);
+    TEST_CHECK_(want > 0 && fabs(got - want) <= 1e-12 * want,
+                "n=%u dp penalty %.17g vs brute %.17g", m, got, want);
+    compared++;
+  }
+  TEST_CHECK(compared > 100);
+}
+
+static tobj_tess_result run_d_opts(const double *pts, uint32_t n, uint32_t flags,
+                                   size_t scratch) {
+  tobj_tess_desc_d d;
+  memset(&d, 0, sizeof d);
+  d.points = pts;
+  d.n = n;
+  d.flags = flags;
+  d.out_indices = g_out;
+  d.out_cap = 3 * MAXN;
+  d.scratch = g_scratch;
+  d.scratch_size = scratch;
+  tobj_tess_result r;
+  tobj_tess_polygon_d(&d, &r);
+  return r;
+}
+
+/* 12 points on a 100x15 ellipse: the fan from the tip is all slivers; a
+ * regular polygon would not do, since there every triangulation is equally
+ * good (all corners are cocircular). */
+static void test_dp_beats_fan(void) {
+  static double p[3 * 12];
+  for (int i = 0; i < 12; i++) {
+    double a = 2.0 * 3.14159265358979323846 * i / 12.0;
+    p[3 * i] = 100 * cos(a);
+    p[3 * i + 1] = 15 * sin(a);
+    p[3 * i + 2] = 0;
+  }
+  tobj_tess_result r = run_d(p, 12);
+  TEST_CHECK(r.status == TOBJ_TESS_OK && r.num_triangles == 10);
+  double dp = total_penalty(p, g_out, 10);
+  r = run_d_opts(p, 12, TOBJ_TESS_FLAG_FORCE_FAN, sizeof g_scratch);
+  double fan = total_penalty(p, g_out, 10);
+  TEST_CHECK_(dp < 0.75 * fan, "dp %.4g vs fan %.4g", dp, fan);
+}
+
+/* NO_DP and DP-less scratch both fall back to exact ear clipping. */
+static void test_dp_fallbacks(void) {
+  double p[] = {0, 0, 0, 40, 0, 0, 40, 30, 0, 20, 10, 0, 0, 30, 0, 5, 15, 0};
+  for (int mode = 0; mode < 3; mode++) {
+    uint32_t flags = mode == 1 ? TOBJ_TESS_FLAG_NO_DP : 0;
+    size_t sz = mode == 2 ? tobj_tess_scratch_size(6) : sizeof g_scratch;
+    tobj_tess_result r = run_d_opts(p, 6, flags, sz);
+    TEST_CHECK_(r.status == TOBJ_TESS_OK && r.num_triangles == 4, "mode %d", mode);
+  }
+  TEST_CHECK(tobj_tess_scratch_size_dp(6) > tobj_tess_scratch_size(6));
+  TEST_CHECK(tobj_tess_scratch_size_dp(100) - tobj_tess_scratch_size(100) ==
+             tobj_tess_scratch_size_dp(16) - tobj_tess_scratch_size(16));
+}
+
+/* Warped (non-planar) hexagon: DP judges shape in 3D and stays valid. */
+static void test_dp_nonplanar(void) {
+  double p[] = {0, 0, 0,  4, 0, 1,  6, 3, 0,  4, 6, 1,  0, 6, 0,  -2, 3, 1};
+  tobj_tess_result r = run_d(p, 6);
+  TEST_CHECK(r.num_triangles == 4);
+  double dp = total_penalty(p, g_out, 4);
+  r = run_d_opts(p, 6, TOBJ_TESS_FLAG_NO_DP, sizeof g_scratch);
+  TEST_CHECK_(dp <= total_penalty(p, g_out, 4), "dp no worse than ear clip");
+}
+
 /* Property: deterministic across two independent scratch buffers. */
 static void test_determinism(void) {
   double p[] = {0, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0, 1, 2, 0, 0, 2, 0};
@@ -430,4 +583,8 @@ TEST_LIST = {
     {"valid_collinear_sides", test_valid_collinear_sides},
     {"pentagram_degenerate", test_pentagram_degenerate},
     {"exact_near_diagonal", test_exact_near_diagonal},
+    {"dp_optimal_vs_brute", test_dp_optimal_vs_brute},
+    {"dp_beats_fan", test_dp_beats_fan},
+    {"dp_fallbacks", test_dp_fallbacks},
+    {"dp_nonplanar", test_dp_nonplanar},
     {NULL, NULL}};

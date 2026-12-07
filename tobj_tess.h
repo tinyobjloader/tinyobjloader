@@ -36,8 +36,19 @@ enum {
   TOBJ_TESS_FLAG_NONE = 0,
   TOBJ_TESS_FLAG_ASSUME_CONVEX = 1u << 0, /* skip convexity test, fan */
   TOBJ_TESS_FLAG_FORCE_FAN = 1u << 1,     /* always fan from corner 0 */
-  TOBJ_TESS_FLAG_NORMAL_GIVEN = 1u << 2   /* use desc->normal, skip Newell */
+  TOBJ_TESS_FLAG_NORMAL_GIVEN = 1u << 2,  /* use desc->normal, skip Newell */
+  TOBJ_TESS_FLAG_NO_DP = 1u << 3          /* never use the optimal DP path */
 };
+
+/* Faces with 5..TOBJ_TESS_DP_MAX corners are triangulated by an exact
+ * O(n^3) dynamic program that minimises the summed 3D shape penalty
+ * (sum of squared edge lengths squared over squared doubled area; slivers
+ * cost without bound) over all valid triangulations, when the scratch buffer has room
+ * for its tables (see tobj_tess_scratch_size_dp). Larger faces, too-small
+ * scratch, FLAG_NO_DP and non-simple rings use exact ear clipping. */
+#ifndef TOBJ_TESS_DP_MAX
+#define TOBJ_TESS_DP_MAX 16u
+#endif
 
 /* Optional allocator (used only when scratch / out_indices are not supplied). */
 typedef struct tobj_tess_allocator {
@@ -49,6 +60,10 @@ typedef struct tobj_tess_allocator {
 /* Worst-case scratch size (in bytes) needed to tessellate n vertices with no
  * dynamic allocation. Pure function. */
 size_t tobj_tess_scratch_size(uint32_t n);
+
+/* Scratch size that also enables the DP path for n <= TOBJ_TESS_DP_MAX
+ * (equals tobj_tess_scratch_size(n) for larger n). */
+size_t tobj_tess_scratch_size_dp(uint32_t n);
 
 typedef struct tobj_tess_result {
   uint32_t *indices;      /* == desc->out_indices, or an allocated block */

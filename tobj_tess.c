@@ -66,6 +66,9 @@ typedef struct {
   uint32_t *nxt;   /* n */
   uint32_t *prv;   /* n */
   uint8_t *reflex; /* (n+7)/8 */
+  double *dpq;     /* n*n DP quality, or NULL when DP scratch is absent */
+  uint8_t *dpk;    /* n*n DP split corner */
+  uint8_t *dpv;    /* n*n chord validity */
 } tobj_tess_work;
 
 static size_t tobj_tess_align(size_t x, size_t a) {
@@ -82,6 +85,19 @@ size_t tobj_tess_scratch_size(uint32_t n) {
   return base + a + b + c + d;
 }
 
+static size_t tobj_tess_dp_bytes(uint32_t n) {
+  if (n < 5u || n > TOBJ_TESS_DP_MAX) return 0;
+  size_t nn = (size_t)n * (size_t)n;
+  return tobj_tess_align(nn * sizeof(double), 16) + 2u * tobj_tess_align(nn, 16);
+}
+
+/* Monotone in n, so a buffer sized for the largest face of a mesh enables
+ * the DP path for every smaller face too. */
+size_t tobj_tess_scratch_size_dp(uint32_t n) {
+  uint32_t m = n < TOBJ_TESS_DP_MAX ? n : TOBJ_TESS_DP_MAX;
+  return tobj_tess_scratch_size(n) + tobj_tess_dp_bytes(m);
+}
+
 static int tobj_tess_work_bind(tobj_tess_work *w, void *scratch, size_t size,
                                uint32_t n) {
   if (size < tobj_tess_scratch_size(n)) return 0;
@@ -95,6 +111,19 @@ static int tobj_tess_work_bind(tobj_tess_work *w, void *scratch, size_t size,
   w->prv = (uint32_t *)(base + off);
   off += tobj_tess_align(sn * sizeof(uint32_t), 16);
   w->reflex = (uint8_t *)(base + off);
+  off += tobj_tess_align((sn + 7u) / 8u, 16);
+  w->dpq = NULL;
+  w->dpk = NULL;
+  w->dpv = NULL;
+  size_t dpb = tobj_tess_dp_bytes(n);
+  if (dpb != 0 && size >= tobj_tess_scratch_size(n) + dpb) {
+    size_t nn = sn * sn;
+    w->dpq = (double *)(base + off);
+    off += tobj_tess_align(nn * sizeof(double), 16);
+    w->dpk = base + off;
+    off += tobj_tess_align(nn, 16);
+    w->dpv = base + off;
+  }
   return 1;
 }
 
@@ -328,6 +357,99 @@ static int tobj_tess_ear_kind(tobj_tess_work *w, uint32_t cur, int ws) {
     if (tobj_in_tri_closed(pr, pp, pc, pn, ws)) return 0;
   }
   return 1;
+}
+
+/* Closed segment intersection of (a,b) and (c,d), exact. */
+static int tobj_seg_touch(const double *a, const double *b, const double *c,
+                          const double *d) {
+  int o1 = tobj_orient_sign(a, b, c), o2 = tobj_orient_sign(a, b, d);
+  int o3 = tobj_orient_sign(c, d, a), o4 = tobj_orient_sign(c, d, b);
+  if (o1 * o2 < 0 && o3 * o4 < 0) return 1;
+  if (o1 == 0 && (tobj_between(a, c, b) || (c[0] == a[0] && c[1] == a[1]) ||
+                  (c[0] == b[0] && c[1] == b[1])))
+    return 1;
+  if (o2 == 0 && (tobj_between(a, d, b) || (d[0] == a[0] && d[1] == a[1]) ||
+                  (d[0] == b[0] && d[1] == b[1])))
+    return 1;
+  if (o3 == 0 && tobj_between(c, a, d)) return 1;
+  if (o4 == 0 && tobj_between(c, b, d)) return 1;
+  return 0;
+}
+
+/* Segment i->j leaves corner i into the polygon interior (ring order,
+ * winding ws). */
+static int tobj_tess_in_cone(tobj_tess_work *w, uint32_t n, uint32_t i,
+                             uint32_t j, int ws) {
+  const double *a = tobj_tess_pt(w, i), *b = tobj_tess_pt(w, j);
+  const double *a0 = tobj_tess_pt(w, (i + n - 1u) % n);
+  const double *a1 = tobj_tess_pt(w, (i + 1u) % n);
+  if (ws * tobj_orient_sign(a0, a, a1) >= 0)
+    return ws * tobj_orient_sign(a, b, a0) > 0 &&
+           ws * tobj_orient_sign(b, a, a1) > 0;
+  return !(ws * tobj_orient_sign(a, b, a1) >= 0 &&
+           ws * tobj_orient_sign(b, a, a0) >= 0);
+}
+
+/* (i,j), i<j non-adjacent, is a proper internal diagonal: inside both
+ * cones, and touching no polygon vertex or edge other than at i and j. */
+static int tobj_tess_diagonal(tobj_tess_work *w, uint32_t n, uint32_t i,
+                              uint32_t j, int ws) {
+  if (!tobj_tess_in_cone(w, n, i, j, ws) || !tobj_tess_in_cone(w, n, j, i, ws))
+    return 0;
+  const double *a = tobj_tess_pt(w, i), *b = tobj_tess_pt(w, j);
+  if (a[0] == b[0] && a[1] == b[1]) return 0;
+  for (uint32_t k = 0; k < n; k++) {
+    uint32_t k1 = (k + 1u) % n;
+    if (k == i || k == j || k1 == i || k1 == j) continue;
+    if (tobj_seg_touch(a, b, tobj_tess_pt(w, k), tobj_tess_pt(w, k1)))
+      return 0;
+  }
+  for (uint32_t k = 0; k < n; k++) {
+    if (k == i || k == j) continue;
+    const double *p = tobj_tess_pt(w, k);
+    if (tobj_orient_sign(a, b, p) == 0 &&
+        (tobj_between(a, p, b) || (p[0] == a[0] && p[1] == a[1]) ||
+         (p[0] == b[0] && p[1] == b[1])))
+      return 0;
+  }
+  return 1;
+}
+
+/* Fill w->dpv: dpv[i*n+j] = 1 iff (i,j), i<j, is a ring edge or a proper
+ * internal diagonal. */
+static void tobj_tess_dp_chords(tobj_tess_work *w, uint32_t n, int ws) {
+  for (uint32_t i = 0; i < n; i++)
+    for (uint32_t j = 0; j < n; j++) {
+      uint8_t v = 0;
+      if (i < j) {
+        if (j == i + 1u || (i == 0 && j == n - 1u))
+          v = 1;
+        else
+          v = (uint8_t)tobj_tess_diagonal(w, n, i, j, ws);
+      }
+      w->dpv[i * n + j] = v;
+    }
+}
+
+/* Emit the DP triangulation recorded in w->dpk, using nxt/prv as a stack. */
+static void tobj_tess_dp_emit(tobj_tess_work *w, uint32_t n, uint32_t *out) {
+  uint32_t k = 0, sp = 0;
+  w->nxt[0] = 0;
+  w->prv[0] = n - 1u;
+  sp = 1;
+  while (sp > 0) {
+    sp--;
+    uint32_t i = w->nxt[sp], j = w->prv[sp];
+    if (j < i + 2u) continue;
+    uint32_t m = w->dpk[i * n + j];
+    tobj_tess_emit(out, &k, i, m, j);
+    w->nxt[sp] = i;
+    w->prv[sp] = m;
+    sp++;
+    w->nxt[sp] = m;
+    w->prv[sp] = j;
+    sp++;
+  }
 }
 
 /* Triangulate the ring (n>=5) already projected into w->p2d.

@@ -104,6 +104,17 @@ FUNCTIONS = [
     "emit_face_core_f",
     "emit_face_core_d",
     "tobj_fmt_uint",
+    "tobj_tess_dp_bytes",
+    "tobj_tess_scratch_size_dp",
+    "tobj_seg_touch",
+    "tobj_tess_in_cone",
+    "tobj_tess_diagonal",
+    "tobj_tess_dp_chords",
+    "tobj_tess_dp_emit",
+    "tobj_tess_penalty_f",
+    "tobj_tess_penalty_d",
+    "tobj_tess_try_dp_f",
+    "tobj_tess_try_dp_d",
 ]
 
 # String literals live in one read-only block at this index.

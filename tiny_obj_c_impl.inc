@@ -344,7 +344,7 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
       rp[3 * k + 1] = vsrc[3 * vi + 1];
       rp[3 * k + 2] = vsrc[3 * vi + 2];
     }
-    size_t need_scratch = tobj_tess_scratch_size((uint32_t)arity);
+    size_t need_scratch = tobj_tess_scratch_size_dp((uint32_t)arity);
     bool scratch_ok = tobj_vec_reserve(&b->tscratch, need_scratch, b->alloc);
     if (!scratch_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
 
@@ -1894,7 +1894,7 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
       tobj_core_face_input(rec, nrec, &fc[0].vertex_index, f_arity, f_posok);
       if (b->triangulate) {
         TOBJ_REAL *ring = (TOBJ_REAL *)TOBJ_T(core_scratch)(&ring_p, &ring_c, 3 * ma * sizeof(TOBJ_REAL), a);
-        size_t tss = tobj_tess_scratch_size((uint32_t)ma);
+        size_t tss = tobj_tess_scratch_size_dp((uint32_t)ma);
         void *ts = TOBJ_T(core_scratch)(&tscratch, &tscratch_size, tss, a);
         uint32_t *ftri = (uint32_t *)TOBJ_T(core_scratch)(&ftri_p, &ftri_c, 3 * ma * sizeof(uint32_t), a);
         tri = (uint32_t *)TOBJ_T(core_scratch)(&tri_p, &tri_c, tri_cap * sizeof(uint32_t), a);

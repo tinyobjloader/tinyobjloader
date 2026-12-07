@@ -100,6 +100,74 @@ static int TOBJ_TESS_T(tobj_tess_project)(const TOBJ_TESS_REAL *pts, uint32_t n,
   return 0;
 }
 
+/* Shape penalty of 3D triangle (a,b,c): S^2 / |cross|^2 with S the sum of
+ * squared edge lengths (no sqrt). 12 for an equilateral triangle, growing
+ * without bound for slivers; scale invariant. */
+static double TOBJ_TESS_T(tobj_tess_penalty)(const TOBJ_TESS_REAL *p, uint32_t a,
+                                             uint32_t b, uint32_t c) {
+  double ux = (double)p[3 * b] - (double)p[3 * a];
+  double uy = (double)p[3 * b + 1] - (double)p[3 * a + 1];
+  double uz = (double)p[3 * b + 2] - (double)p[3 * a + 2];
+  double vx = (double)p[3 * c] - (double)p[3 * a];
+  double vy = (double)p[3 * c + 1] - (double)p[3 * a + 1];
+  double vz = (double)p[3 * c + 2] - (double)p[3 * a + 2];
+  double wx = vx - ux, wy = vy - uy, wz = vz - uz;
+  double cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+  double s = ux * ux + uy * uy + uz * uz + vx * vx + vy * vy + vz * vz +
+             wx * wx + wy * wy + wz * wz;
+  double c2 = cx * cx + cy * cy + cz * cz;
+  if (!(c2 > 0.0) || !tobj_is_finite(s) || !tobj_is_finite(c2)) return 1e300;
+  double r = (s * s) / c2;
+  return tobj_is_finite(r) ? r : 1e300;
+}
+
+/* Optimal triangulation of a simple ring (5 <= n <= TOBJ_TESS_DP_MAX) by
+ * interval DP over valid chords, minimising the summed 3D shape penalty
+ * (additive, so the DP is exact). Every triangle is strictly convex in 2D.
+ * Returns 1 and writes n-2 triangles, or 0 when the ring admits no such
+ * triangulation (non-simple / degenerate input), leaving `out` to the ear
+ * clipper. */
+static int TOBJ_TESS_T(tobj_tess_try_dp)(const TOBJ_TESS_REAL *pts,
+                                          tobj_tess_work *w, uint32_t n,
+                                          uint32_t *out, uint32_t flags) {
+  if (flags & (TOBJ_TESS_FLAG_FORCE_FAN | TOBJ_TESS_FLAG_ASSUME_CONVEX |
+               TOBJ_TESS_FLAG_NO_DP))
+    return 0;
+  if (n < 5u || n > TOBJ_TESS_DP_MAX || w->dpq == NULL) return 0;
+  int ws = tobj_tess_winding(w, n);
+  tobj_tess_dp_chords(w, n, ws);
+  for (uint32_t d = 1; d < n; d++) {
+    for (uint32_t i = 0; i + d < n; i++) {
+      uint32_t j = i + d;
+      double best = -1.0; /* -1: infeasible */
+      uint32_t bk = 0;
+      if (d == 1) {
+        best = 0.0;
+      } else if (w->dpv[i * n + j]) {
+        for (uint32_t m = i + 1u; m < j; m++) {
+          if (!w->dpv[i * n + m] || !w->dpv[m * n + j]) continue;
+          double cl = w->dpq[i * n + m], cr = w->dpq[m * n + j];
+          if (cl < 0.0 || cr < 0.0) continue;
+          if (ws * tobj_orient_sign(tobj_tess_pt(w, i), tobj_tess_pt(w, m),
+                                    tobj_tess_pt(w, j)) <= 0)
+            continue;
+          double c = cl + cr + TOBJ_TESS_T(tobj_tess_penalty)(pts, i, m, j);
+          if (bk == 0 || c < best) {
+            best = c;
+            bk = m;
+          }
+        }
+        if (bk == 0) best = -1.0;
+      }
+      w->dpq[i * n + j] = best;
+      w->dpk[i * n + j] = (uint8_t)bk;
+    }
+  }
+  if (w->dpq[n - 1u] < 0.0) return 0;
+  tobj_tess_dp_emit(w, n, out);
+  return 1;
+}
+
 /* Verified-friendly result initialisation: a single zeroing call plus one
  * typed status store, so its MiniC body refines as one simple sequence. */
 static void TOBJ_TESS_T(tobj_tess_result_init)(tobj_tess_result * r) {
@@ -142,7 +210,7 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
   unsigned char *sb = (unsigned char *)desc->scratch;
   tobj_tess_work *w = (tobj_tess_work *)sb;
   size_t wsize = tobj_tess_align(sizeof(tobj_tess_work), 16);
-  tobj_tess_work_bind(w, (void *)(sb + wsize), need_scratch, n);
+  tobj_tess_work_bind(w, (void *)(sb + wsize), desc->scratch_size, n);
 
   /* Declaration split from initialisation: `proj_ok = ...` is translated as a
    * statement-level call, preserving the memory the callee writes. */
@@ -205,6 +273,9 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
       tobj_tess_emit(out, &k, 0, 1, 3);
       tobj_tess_emit(out, &k, 1, 2, 3);
     }
+  } else if (TOBJ_TESS_T(tobj_tess_try_dp)(desc->points, w, n, out,
+                                           desc->flags)) {
+    status = TOBJ_TESS_OK;
   } else {
     status = tobj_tess_run2d(w, n, out, desc->flags);
   }
@@ -264,14 +335,18 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
 
   /* resolve scratch */
   void *scratch = NULL;
+  size_t scratch_have = need_scratch;
   int scratch_alloc = 0;
   unsigned char stackbuf[TOBJ_TESS_STACK_BYTES];
   if (desc->scratch && desc->scratch_size >= need_scratch) {
     scratch = desc->scratch;
+    scratch_have = desc->scratch_size;
   } else if (n <= TOBJ_TESS_STACK_N && need_scratch <= sizeof(stackbuf)) {
     scratch = stackbuf;
+    scratch_have = sizeof(stackbuf);
   } else if (desc->alloc && desc->alloc->alloc) {
-    scratch = desc->alloc->alloc(desc->alloc->ud, need_scratch);
+    scratch_have = tobj_tess_scratch_size_dp(n);
+    scratch = desc->alloc->alloc(desc->alloc->ud, scratch_have);
     if (!scratch) {
       if (out_alloc) desc->alloc->free(desc->alloc->ud, out);
       result->status = TOBJ_TESS_OOM;
@@ -285,7 +360,7 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
   }
 
   tobj_tess_work w;
-  tobj_tess_work_bind(&w, scratch, need_scratch, n);
+  tobj_tess_work_bind(&w, scratch, scratch_have, n);
 
   int proj_ok;
   proj_ok = TOBJ_TESS_T(tobj_tess_project)(desc->points, n, desc->normal,
@@ -344,6 +419,9 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
       tobj_tess_emit(out, &k, 0, 1, 3);
       tobj_tess_emit(out, &k, 1, 2, 3);
     }
+  } else if (TOBJ_TESS_T(tobj_tess_try_dp)(desc->points, &w, n, out,
+                                           desc->flags)) {
+    status = TOBJ_TESS_OK;
   } else {
     status = tobj_tess_run2d(&w, n, out, desc->flags);
   }
