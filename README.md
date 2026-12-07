@@ -71,17 +71,13 @@ http://casual-effects.com/data/index.html
 
 ### Primitives
 
-* [x] face(`f`)
-* [x] lines(`l`)
-* [ ] points(`p`)
-* [ ] curve
-* [ ] 2D curve
-* [ ] surface.
-* [ ] Free form curve/surfaces
-
-The pure C11 loader additionally supports points (`p`) and free-form geometry
-(`curv`/`curv2`/`surf` and friends, parsed & retained) — see
-[Pure C11 loader](#pure-c11-loader-tiny_obj_c).
+| Element | C++ (`tiny_obj_loader.h`) | C11 (`tiny_obj_c`) |
+| --- | --- | --- |
+| Faces (`f`), with optional triangulation | yes | yes |
+| Lines (`l`) | yes | yes |
+| Points (`p`) | yes | yes |
+| Free-form curves and surfaces (`vp`, `cstype`, `deg`, `curv`, `curv2`, `surf`, `parm`, `trim`, `hole`, `scrv`, `end`) | no | parsed and kept, not evaluated; opt in with `parse_freeform` |
+| `bmat`, `step`, `sp`, `con` | no | no |
 
 ### Material
 
