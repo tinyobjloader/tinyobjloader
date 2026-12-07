@@ -477,23 +477,36 @@ static tobj_tess_result run_d_opts(const double *pts, uint32_t n, uint32_t flags
   return r;
 }
 
-/* 12 points on a 100x15 ellipse: the fan from the tip is all slivers; a
+/* 8 points on a 100x15 ellipse: the fan from the tip is all slivers; a
  * regular polygon would not do, since there every triangulation is equally
- * good (all corners are cocircular). */
+ * good (all corners are cocircular). A 12-point ellipse is above
+ * TOBJ_TESS_DP_CONVEX_MAX and must take the fan instead. */
 static void test_dp_beats_fan(void) {
   static double p[3 * 12];
+  for (int i = 0; i < 8; i++) {
+    double a = 2.0 * 3.14159265358979323846 * i / 8.0;
+    p[3 * i] = 100 * cos(a);
+    p[3 * i + 1] = 15 * sin(a);
+    p[3 * i + 2] = 0;
+  }
+  tobj_tess_result r = run_d(p, 8);
+  TEST_CHECK(r.status == TOBJ_TESS_OK && r.num_triangles == 6);
+  double dp = total_penalty(p, g_out, 6);
+  r = run_d_opts(p, 8, TOBJ_TESS_FLAG_FORCE_FAN, sizeof g_scratch);
+  double fan = total_penalty(p, g_out, 6);
+  TEST_CHECK_(dp < 0.75 * fan, "dp %.4g vs fan %.4g", dp, fan);
   for (int i = 0; i < 12; i++) {
     double a = 2.0 * 3.14159265358979323846 * i / 12.0;
     p[3 * i] = 100 * cos(a);
     p[3 * i + 1] = 15 * sin(a);
     p[3 * i + 2] = 0;
   }
-  tobj_tess_result r = run_d(p, 12);
+  r = run_d(p, 12);
   TEST_CHECK(r.status == TOBJ_TESS_OK && r.num_triangles == 10);
-  double dp = total_penalty(p, g_out, 10);
-  r = run_d_opts(p, 12, TOBJ_TESS_FLAG_FORCE_FAN, sizeof g_scratch);
-  double fan = total_penalty(p, g_out, 10);
-  TEST_CHECK_(dp < 0.75 * fan, "dp %.4g vs fan %.4g", dp, fan);
+  for (uint32_t t = 0; t < 10; t++)
+    TEST_CHECK_(g_out[3 * t] == 0 && g_out[3 * t + 1] == t + 1 &&
+                    g_out[3 * t + 2] == t + 2,
+                "convex 12-gon fans, tri %u", t);
 }
 
 /* NO_DP and DP-less scratch both fall back to exact ear clipping. */

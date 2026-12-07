@@ -135,6 +135,15 @@ static int TOBJ_TESS_T(tobj_tess_try_dp)(const TOBJ_TESS_REAL *pts,
     return 0;
   if (n < 5u || n > TOBJ_TESS_DP_MAX || w->dpq == NULL) return 0;
   int ws = tobj_tess_winding(w, n);
+  if (n > TOBJ_TESS_DP_CONVEX_MAX) {
+    uint32_t convex = 0;
+    for (uint32_t i = 0; i < n; i++)
+      if (ws * tobj_orient_sign(tobj_tess_pt(w, (i + n - 1u) % n),
+                                tobj_tess_pt(w, i),
+                                tobj_tess_pt(w, (i + 1u) % n)) > 0)
+        convex++;
+    if (convex == n) return 0;
+  }
   tobj_tess_dp_chords(w, n, ws);
   for (uint32_t d = 1; d < n; d++) {
     for (uint32_t i = 0; i + d < n; i++) {

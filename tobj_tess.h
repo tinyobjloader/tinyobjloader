@@ -50,6 +50,13 @@ enum {
 #define TOBJ_TESS_DP_MAX 16u
 #endif
 
+/* Strictly convex faces use the DP only up to this many corners; above it
+ * the O(n^3) cost outweighs the better triangle shapes, and they take the
+ * O(n) fan path instead. */
+#ifndef TOBJ_TESS_DP_CONVEX_MAX
+#define TOBJ_TESS_DP_CONVEX_MAX 8u
+#endif
+
 /* Ear clipping of faces with at least TOBJ_TESS_Z_MIN corners finds the
  * reflex corners near a candidate ear through a z-order (Morton) index,
  * when the scratch buffer has room for it (tobj_tess_scratch_size_dp).
