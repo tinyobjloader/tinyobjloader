@@ -731,8 +731,10 @@ static tobj_tess_status tobj_tess_run2d(tobj_tess_work *w, uint32_t n,
   uint32_t a = cur;
   uint32_t b = w->nxt[a];
   uint32_t c = w->nxt[b];
-  if (tobj_orient_sign(tobj_tess_pt(w, a), tobj_tess_pt(w, b),
-                       tobj_tess_pt(w, c)) == 0)
+  /* Every clipped ear turned with the winding; on a self-intersecting ring
+   * the last triangle can still turn against it. */
+  if (ws * tobj_orient_sign(tobj_tess_pt(w, a), tobj_tess_pt(w, b),
+                            tobj_tess_pt(w, c)) <= 0)
     status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
   tobj_tess_emit(out, &k, a, b, c);
   return status;
