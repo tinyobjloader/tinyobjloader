@@ -18,8 +18,11 @@
 > now chooses the diagonal from exact `tobj_orient_sign` signs, not from
 > `tobj_orient2d` values compared against `scale^2 * TOBJ_TESS_REL`. The C0
 > n==4 models (`N4Decision`, `N4Split`, `N4Top`, `N4Callable`, `N4Bridge`,
-> `PolyCore4*`) still describe the epsilon test; they build, but no longer
-> match the C. The n==3 branch keeps its epsilon status check.
+> `PolyCore4*`) described the epsilon test and were deleted; `Obj/TessQuad.lean`
+> specifies the exact choice. The n==3 status is now exact too
+> (`tobj_orient_sign == 0`), and `tobj_orient2d` / `tobj_tess_scale2d` were
+> removed with their refinement proofs (`ObjOrient2d`, `ObjScale2d`) and the
+> C0 models built on them.
 >
 > **Also retired (2026-12):** `tobj_tess_project` no longer rotates into an
 > in-plane basis around the first corner; it drops the axis of the largest
@@ -27,8 +30,8 @@
 > exact predicates see the input's own collinearities. The C0 projection
 > models (`ProjectionBasis`, `ProjectionLoop`, `ProjectPrefix*`,
 > `ProjUnified`, `Newell`, `NormalSelect`, `NormalGiven`, `CoordMax*`,
-> `BBoxFallback*`) describe the old projection; they build but no longer
-> match the C.
+> `BBoxFallback*`, and everything importing them: 39 files in all) were
+> deleted.
 
 This file tracks open gaps found by the audit of the Lean C0 formalization.
 It is **not** a claim that the current proofs are unsound: every instruction in

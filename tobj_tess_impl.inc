@@ -3,15 +3,31 @@
  * Included twice from tobj_tess.c. Do not include directly.
  */
 
-/* Project the 3D ring into w->p2d (double) by dropping one axis: the one
- * where the normal is largest, or, when the normal is zero, the one with the
- * smallest extent. The two kept coordinates are copied unchanged, so the
- * exact 2D predicates see exactly the input's collinearities and turns
- * (an affine map that rounds would not preserve them). Returns 0 when the
- * normal is zero (fully degenerate polygon), 1 otherwise. Never fails. */
-static int TOBJ_TESS_T(tobj_tess_project)(const TOBJ_TESS_REAL *pts, uint32_t n,
-                                          const TOBJ_TESS_REAL *given_normal,
-                                          uint32_t flags, tobj_tess_work *w) {
+static void TOBJ_TESS_T(tobj_tess_drop_fill)(const TOBJ_TESS_REAL *pts,
+                                             uint32_t n, int drop,
+                                             tobj_tess_work *w) {
+  for (uint32_t k = 0; k < n; k++) {
+    double p0 = (double)pts[3 * k + 0];
+    double p1 = (double)pts[3 * k + 1];
+    double p2 = (double)pts[3 * k + 2];
+    w->p2d[2 * k] = (drop == 0) ? p1 : p0;
+    w->p2d[2 * k + 1] = (drop == 2) ? p1 : p2;
+  }
+}
+
+/* Project the 3D ring into w->p2d (double) by dropping one axis and copying
+ * the other two coordinates unchanged, so the exact 2D predicates see
+ * exactly the input's collinearities and turns (an affine map that rounds
+ * would not preserve them). Axes are tried in order of decreasing normal
+ * component, and the first whose projection is not exactly collinear is
+ * kept: a planar face with nonzero area projects collinearly only onto a
+ * plane its normal is perpendicular to, so rounding in the floating-point
+ * normal cannot pick a collapsing axis. If every projection is collinear
+ * the face is degenerate and the smallest-extent axis is dropped. Never
+ * fails; degeneracy is left to the exact predicates of each path. */
+static void TOBJ_TESS_T(tobj_tess_project)(const TOBJ_TESS_REAL *pts, uint32_t n,
+                                           const TOBJ_TESS_REAL *given_normal,
+                                           uint32_t flags, tobj_tess_work *w) {
   double nx = 0, ny = 0, nz = 0;
   if (flags & TOBJ_TESS_FLAG_NORMAL_GIVEN) {
     nx = (double)given_normal[0];
@@ -30,45 +46,52 @@ static int TOBJ_TESS_T(tobj_tess_project)(const TOBJ_TESS_REAL *pts, uint32_t n,
     }
   }
   double ax = tobj_dabs(nx), ay = tobj_dabs(ny), az = tobj_dabs(nz);
-  int ok = tobj_is_finite(ax) && tobj_is_finite(ay) && tobj_is_finite(az) &&
-           (ax > 0.0 || ay > 0.0 || az > 0.0);
-  int drop;
-  if (ok) {
-    drop = 2;
-    if (ax >= ay && ax >= az)
-      drop = 0;
-    else if (ay >= az)
-      drop = 1;
-  } else {
-    double mn0 = (double)pts[0], mx0 = mn0;
-    double mn1 = (double)pts[1], mx1 = mn1;
-    double mn2 = (double)pts[2], mx2 = mn2;
-    for (uint32_t k = 0; k < n; k++) {
-      double v0 = (double)pts[3 * k + 0];
-      if (v0 < mn0) mn0 = v0;
-      if (v0 > mx0) mx0 = v0;
-      double v1 = (double)pts[3 * k + 1];
-      if (v1 < mn1) mn1 = v1;
-      if (v1 > mx1) mx1 = v1;
-      double v2 = (double)pts[3 * k + 2];
-      if (v2 < mn2) mn2 = v2;
-      if (v2 > mx2) mx2 = v2;
-    }
-    double span0 = mx0 - mn0;
-    double span1 = mx1 - mn1;
-    double span2 = mx2 - mn2;
-    drop = 0;
-    if (span1 < span0) drop = 1;
-    if (span2 < (drop == 0 ? span0 : span1)) drop = 2;
+  if (!(ax == ax)) ax = 0.0;
+  if (!(ay == ay)) ay = 0.0;
+  if (!(az == az)) az = 0.0;
+  /* order the axes by decreasing normal component (ties: lower axis) */
+  int d0 = 0, d1 = 1, d2 = 2;
+  if (ay > ax) {
+    d0 = 1;
+    d1 = 0;
   }
+  double a0 = d0 == 0 ? ax : ay, a1 = d1 == 0 ? ax : ay;
+  if (az > a0) {
+    d2 = d1;
+    d1 = d0;
+    d0 = 2;
+  } else if (az > a1) {
+    d2 = d1;
+    d1 = 2;
+  }
+  TOBJ_TESS_T(tobj_tess_drop_fill)(pts, n, d0, w);
+  if (!tobj_tess_flat(w, n)) return;
+  TOBJ_TESS_T(tobj_tess_drop_fill)(pts, n, d1, w);
+  if (!tobj_tess_flat(w, n)) return;
+  TOBJ_TESS_T(tobj_tess_drop_fill)(pts, n, d2, w);
+  if (!tobj_tess_flat(w, n)) return;
+
+  double mn0 = (double)pts[0], mx0 = mn0;
+  double mn1 = (double)pts[1], mx1 = mn1;
+  double mn2 = (double)pts[2], mx2 = mn2;
   for (uint32_t k = 0; k < n; k++) {
-    double p0 = (double)pts[3 * k + 0];
-    double p1 = (double)pts[3 * k + 1];
-    double p2 = (double)pts[3 * k + 2];
-    w->p2d[2 * k] = (drop == 0) ? p1 : p0;
-    w->p2d[2 * k + 1] = (drop == 2) ? p1 : p2;
+    double v0 = (double)pts[3 * k + 0];
+    if (v0 < mn0) mn0 = v0;
+    if (v0 > mx0) mx0 = v0;
+    double v1 = (double)pts[3 * k + 1];
+    if (v1 < mn1) mn1 = v1;
+    if (v1 > mx1) mx1 = v1;
+    double v2 = (double)pts[3 * k + 2];
+    if (v2 < mn2) mn2 = v2;
+    if (v2 > mx2) mx2 = v2;
   }
-  return ok;
+  double span0 = mx0 - mn0;
+  double span1 = mx1 - mn1;
+  double span2 = mx2 - mn2;
+  int drop = 0;
+  if (span1 < span0) drop = 1;
+  if (span2 < (drop == 0 ? span0 : span1)) drop = 2;
+  TOBJ_TESS_T(tobj_tess_drop_fill)(pts, n, drop, w);
 }
 
 /* Shape penalty of 3D triangle (a,b,c): S^2 / |cross|^2 with S the sum of
@@ -192,11 +215,7 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
   size_t wsize = tobj_tess_align(sizeof(tobj_tess_work), 16);
   tobj_tess_work_bind(w, (void *)(sb + wsize), desc->scratch_size, n);
 
-  /* Declaration split from initialisation: `proj_ok = ...` is translated as a
-   * statement-level call, preserving the memory the callee writes. */
-  int proj_ok;
-  proj_ok = TOBJ_TESS_T(tobj_tess_project)(desc->points, n, desc->normal,
-                                           desc->flags, w);
+  TOBJ_TESS_T(tobj_tess_project)(desc->points, n, desc->normal, desc->flags, w);
 
   tobj_tess_status status;
   uint32_t k = 0;
@@ -204,14 +223,10 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
   if (n == 3) {
     tobj_tess_emit(out, &k, 0, 1, 2);
     /* Calls in declaration initialisers would be lowered to read-only
-     * expression calls by the MiniC translator; split them (they write no
-     * memory, but the callee's frame must still be a statement call). */
-    double ar;
-    double scale;
-    ar = tobj_dabs(tobj_orient2d(&w->p2d[0], &w->p2d[2], &w->p2d[4]));
-    scale = tobj_tess_scale2d(w->p2d, n);
-    status = ar <= scale * scale * TOBJ_TESS_REL ? TOBJ_TESS_DEGENERATE_BESTEFFORT
-                                                 : TOBJ_TESS_OK;
+     * expression calls by the MiniC translator; split them. */
+    int o;
+    o = tobj_orient_sign(&w->p2d[0], &w->p2d[2], &w->p2d[4]);
+    status = o == 0 ? TOBJ_TESS_DEGENERATE_BESTEFFORT : TOBJ_TESS_OK;
   } else if (n == 4) {
     /* Exact signs: diagonal 0-2 is internal iff (0,1,2) and (0,2,3) turn
      * the same way and neither is degenerate; likewise 1-3. */
@@ -260,7 +275,6 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
     status = tobj_tess_run2d(w, n, out, desc->flags);
   }
 
-  if (!proj_ok && status == TOBJ_TESS_OK) status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
 
   result->indices = out;
   result->num_triangles = tri;
@@ -342,21 +356,17 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
   tobj_tess_work w;
   tobj_tess_work_bind(&w, scratch, scratch_have, n);
 
-  int proj_ok;
-  proj_ok = TOBJ_TESS_T(tobj_tess_project)(desc->points, n, desc->normal,
-                                           desc->flags, &w);
+  TOBJ_TESS_T(tobj_tess_project)(desc->points, n, desc->normal, desc->flags,
+                                 &w);
 
   tobj_tess_status status;
   uint32_t k = 0;
 
   if (n == 3) {
     tobj_tess_emit(out, &k, 0, 1, 2);
-    double ar;
-    double scale;
-    ar = tobj_dabs(tobj_orient2d(&w.p2d[0], &w.p2d[2], &w.p2d[4]));
-    scale = tobj_tess_scale2d(w.p2d, n);
-    status = ar <= scale * scale * TOBJ_TESS_REL ? TOBJ_TESS_DEGENERATE_BESTEFFORT
-                                                 : TOBJ_TESS_OK;
+    int o;
+    o = tobj_orient_sign(&w.p2d[0], &w.p2d[2], &w.p2d[4]);
+    status = o == 0 ? TOBJ_TESS_DEGENERATE_BESTEFFORT : TOBJ_TESS_OK;
   } else if (n == 4) {
     /* Exact signs: diagonal 0-2 is internal iff (0,1,2) and (0,2,3) turn
      * the same way and neither is degenerate; likewise 1-3. */
@@ -406,7 +416,6 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
     status = tobj_tess_run2d(&w, n, out, desc->flags);
   }
 
-  if (!proj_ok && status == TOBJ_TESS_OK) status = TOBJ_TESS_DEGENERATE_BESTEFFORT;
 
   if (scratch_alloc) desc->alloc->free(desc->alloc->ud, scratch);
 

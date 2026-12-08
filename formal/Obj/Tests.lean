@@ -7863,17 +7863,6 @@ def f64Res {α} : Res (Option Val × α) → Option Nat
   | .ok (some (.f64 b), _) => some b
   | _ => none
 
-/-- Run one translated binary f64 helper.  `tobj_orient2d` is the natural
-    `double`-arithmetic kernel (`(b0-a0)*(c1-a1) - (b1-a1)*(c0-a0)`); it
-    exercises `sub`, `mul` and `sub`.  Points are `double[2]` blocks. -/
-def orient (ax ay bxx byy cxx cyy : Nat) : Option Nat :=
-  let mem : Mem := fun b =>
-    if b = 0 then some (encodeLE 8 ax ++ encodeLE 8 ay)
-    else if b = 1 then some (encodeLE 8 bxx ++ encodeLE 8 byy)
-    else if b = 2 then some (encodeLE 8 cxx ++ encodeLE 8 cyy)
-    else none
-  f64Res (callFunc Gen.prog 500 Gen.fid_tobj_orient2d [.ptr 0 0, .ptr 1 0, .ptr 2 0] mem)
-
 /-- `tobj_dabs` on a positive double returns it unchanged. -/
 example : f64Res (callFunc Gen.prog 100 Gen.fid_tobj_dabs
     [.f64 0x3FF0000000000000] (fun _ => none)) = some 0x3FF0000000000000 := by
@@ -7887,20 +7876,6 @@ example : f64Res (callFunc Gen.prog 100 Gen.fid_tobj_dabs
 /-- `tobj_dabs(-0.0)` is `+0.0` (bit patterns differ, values agree). -/
 example : f64Res (callFunc Gen.prog 100 Gen.fid_tobj_dabs
     [.f64 0x8000000000000000] (fun _ => none)) = some 0x8000000000000000 := by
-  decide +kernel
-
-/-- `orient2d((0,0),(1,0),(0,1)) = 1.0`: the unit right triangle. -/
-example : orient 0 0 0x3FF0000000000000 0 0 0x3FF0000000000000
-    = some 0x3FF0000000000000 := by
-  decide +kernel
-
-/-- Collinear points give exactly `0.0`. -/
-example : orient 0 0 0x3FF0000000000000 0 0x4000000000000000 0 = some 0 := by
-  decide +kernel
-
-/-- `orient2d((0,0),(1,0),(0,-1)) = -1.0`: reversed winding. -/
-example : orient 0 0 0x3FF0000000000000 0 0 0xBFF0000000000000
-    = some 0xBFF0000000000000 := by
   decide +kernel
 
 /-- `0.1 + 0.2 = 0.30000000000000004`: the classic correctly-rounded result. -/
@@ -7942,14 +7917,6 @@ example : F64.mulBits 0x7FF0000000000000 0 = 0x7FF8000000000000 := by
 /-- `3.0 - 3.0 = +0.0` rather than a signed zero from cancellation. -/
 example : F64.subBits 0x4008000000000000 0x4008000000000000 = 0 := by
   decide +kernel
-
-
-example : orient 0x0 0x0 0x3ff0000000000000 0x0 0x0 0x3ff0000000000000 = some 0x3ff0000000000000 := by decide +kernel
-example : orient 0x0 0x0 0x3ff0000000000000 0x0 0x0 0xbff0000000000000 = some 0xbff0000000000000 := by decide +kernel
-example : orient 0x0 0x0 0x4008000000000000 0x3ff0000000000000 0x3ff0000000000000 0x4008000000000000 = some 0x4020000000000000 := by decide +kernel
-example : orient 0x3ff0000000000000 0x4000000000000000 0x4010000000000000 0x4018000000000000 0x4022000000000000 0x3ff0000000000000 = some 0xc041800000000000 := by decide +kernel
-example : orient 0xc004000000000000 0x3fe0000000000000 0x400a000000000000 0xbffc000000000000 0x401c000000000000 0x4012000000000000 = some 0x4046300000000000 := by decide +kernel
-example : orient 0x0 0x0 0x3ff0000000000000 0x3ff0000000000000 0x4000000000000000 0x4000000000000000 = some 0x0 := by decide +kernel
 
 /-- `tobj_dabs(-3.75) = 3.75`, through the translated body. -/
 example : f64Res (callFunc Gen.prog 100 Gen.fid_tobj_dabs
@@ -8039,25 +8006,7 @@ example : F64.fmaBits 0x7FF0000000000000 0x0 0x3FF0000000000000
 example : F64.fmaBits 0x3FF0000000000000 0x7FF0000000000000 0xFFF0000000000000
     = 0x7FF8000000000000 := by decide +kernel
 
-/-! ### The translated `tobj_orient2d` is the unfused form
 
-`c2lean.py` passes `-ffp-contract=off`, so `a*b + c` in the C source stays two
-roundings in the model, matching a default (no `-mfma`) x86-64 build and the
-`TOBJ_TESS_USE_FMA`-off C path.  If the translator ever contracted to FMA the
-generated tree would contain `(.fma ...)` and these values would change. -/
-
-/-- A near-degenerate orientation whose value depends on the rounding of the
-    second product: `(1,0)` and `(1+2^-52, 2^-104)` against the origin give
-    exactly `2^-104` with the unfused form. -/
-example : orient 0 0 0x3FF0000000000000 0 0x3FF0000000000001 0x3970000000000000
-    = some 0x3970000000000000 := by
-  decide +kernel
-
-/-- Plain collinear-almost point: `orient2d((0,0),(1+2^-52,1+2^-52),(1,2^-104))`
-    equals `1 + 2^-51` rounded, i.e. `0x3ff0000000000002`. -/
-example : orient 0 0 0x3FF0000000000001 0x3FF0000000000001 0 0x3FF0000000000001
-    = some 0x3FF0000000000002 := by
-  decide +kernel
 
 end Obj.Tests.ObjF64
 

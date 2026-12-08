@@ -24,8 +24,6 @@ static void *tobj_memcpy(void *dst, const void *src, size_t n) {
 }
 #endif
 
-/* Relative epsilon for the 2D "is zero area" test (scaled by polygon size). */
-#define TOBJ_TESS_REL 1e-9
 /* Largest n handled with on-stack scratch when no buffer/allocator is given. */
 #define TOBJ_TESS_STACK_N 64u
 #define TOBJ_TESS_STACK_BYTES 2048u
@@ -33,10 +31,10 @@ static void *tobj_memcpy(void *dst, const void *src, size_t n) {
 /*
  * Optional fused multiply-add in the 2D predicates.
  *
- * `tobj_orient2d` is `(b0-a0)*(c1-a1) - (b1-a1)*(c0-a0)`.  Computing the
- * product and the subtraction separately rounds twice; a fused multiply-add
- * rounds the whole `a*b + c` expression once, which is strictly more accurate
- * for the orientation test and for `tobj_tess_signed_area`.  Both x86-64
+ * `tobj_tess_signed_area` sums `x_i*y_j - x_j*y_i`.  Computing the product
+ * and the subtraction separately rounds twice; a fused multiply-add rounds
+ * the whole `a*b + c` expression once.  The orientation predicates are
+ * exact (expansion arithmetic) and do not use it.  Both x86-64
  * (FMA3 `vfmadd*sd`) and AArch64 (`fmadd`) implement IEEE-754
  * `fusedMultiplyAdd`, so a single `fma()` call is portable and bit-identical
  * on both.  Off by default: it changes the exact rounding of the predicates,
@@ -164,13 +162,6 @@ static int tobj_tess_is_reflex(tobj_tess_work *w, uint32_t i) {
 /* 2D predicates                                                           */
 /* ----------------------------------------------------------------------- */
 
-static double tobj_orient2d(const double *a, const double *b, const double *c) {
-  /* (b0-a0)*(c1-a1) - (b1-a1)*(c0-a0), i.e. fma(dx0, dy1, -(dy0 * dx1)).
-     The fused form rounds the product-and-subtract once. */
-  return TOBJ_TESS_FMA(b[0] - a[0], c[1] - a[1],
-                       -((b[1] - a[1]) * (c[0] - a[0])));
-}
-
 static double tobj_dabs(double x) { return x < 0.0 ? -x : x; }
 static int tobj_is_finite(double x) { return x == x && tobj_dabs(x) < 1e308; }
 
@@ -189,17 +180,6 @@ static void tobj_tess_emit(uint32_t *out, uint32_t *k, uint32_t a, uint32_t b,
 /* Fan from corner 0; always valid count, used for convex/forced cases. */
 static void tobj_tess_fan(uint32_t n, uint32_t *out, uint32_t *kp) {
   for (uint32_t k = 1; k + 1 < n; k++) tobj_tess_emit(out, kp, 0, k, k + 1);
-}
-
-static double tobj_tess_scale2d(const double *p2d, uint32_t n) {
-  double m = 0.0;
-  for (uint32_t i = 0; i < n; i++) {
-    double x = tobj_dabs(p2d[2 * i]);
-    double y = tobj_dabs(p2d[2 * i + 1]);
-    if (x > m) m = x;
-    if (y > m) m = y;
-  }
-  return m;
 }
 
 static double tobj_tess_signed_area(const double *p2d, uint32_t n) {
@@ -329,6 +309,18 @@ static int tobj_in_tri_closed(const double *p, const double *a,
   return ws * tobj_orient_sign(a, b, p) >= 0 &&
          ws * tobj_orient_sign(b, c, p) >= 0 &&
          ws * tobj_orient_sign(c, a, p) >= 0;
+}
+
+/* All projected corners lie on one line (exact). */
+static int tobj_tess_flat(tobj_tess_work *w, uint32_t n) {
+  const double *p0 = tobj_tess_pt(w, 0);
+  uint32_t j = 1;
+  while (j < n && w->p2d[2 * j] == p0[0] && w->p2d[2 * j + 1] == p0[1]) j++;
+  if (j == n) return 1;
+  for (uint32_t k = j + 1u; k < n; k++)
+    if (tobj_orient_sign(p0, tobj_tess_pt(w, j), tobj_tess_pt(w, k)) != 0)
+      return 0;
+  return 1;
 }
 
 /* Corner `i` is strictly convex with respect to winding `ws`. */

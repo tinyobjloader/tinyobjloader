@@ -78,7 +78,6 @@ FUNCTIONS = [
     "tobj_is_finite",
     "tobj_next_token",
     "tobj_tess_signed_area",
-    "tobj_orient2d",
     "tobj_two_sum",
     "tobj_split",
     "tobj_two_prod",
@@ -94,7 +93,6 @@ FUNCTIONS = [
     "tobj_tess_winding",
     "tobj_tess_clip",
     "tobj_tess_ear_kind",
-    "tobj_tess_scale2d",
     "tobj_tess_work_bind",
     "tobj_tess_project_f",
     "tobj_tess_project_d",
@@ -124,6 +122,9 @@ FUNCTIONS = [
     "tobj_tess_z_unlink",
     "tobj_tess_ear_blocks",
     "tobj_tess_ear_z",
+    "tobj_tess_flat",
+    "tobj_tess_drop_fill_f",
+    "tobj_tess_drop_fill_d",
 ]
 
 # String literals live in one read-only block at this index.
