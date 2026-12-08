@@ -133,6 +133,9 @@ export class TinyObj {
    *   as `error.result` (the numeric tobj_result code).
    */
   parse(obj, options = {}) {
+    const tessellation = options.tessellation ?? 'adaptive';
+    const mode = ['adaptive', 'shape', 'area', 'quad', 'ear'].indexOf(tessellation);
+    if (mode < 0) throw new RangeError(`Unknown tessellation mode: ${tessellation}`);
     if (this.disposed) throw new Error('tinyobj: instance has been disposed');
 
     const module = this.module;
@@ -162,7 +165,7 @@ export class TinyObj {
 
       handle = module._tobjw_load_memory(
         objPtr, objBytes.length, mtlPtr, mtlBytes ? mtlBytes.length : 0,
-        namePtr, 0,
+        namePtr, mode,
       );
       if (handle <= 0) throw loadError(module, handle);
 

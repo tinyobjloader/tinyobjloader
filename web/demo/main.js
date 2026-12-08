@@ -20,6 +20,9 @@ const status = document.getElementById('status');
 const pick = document.getElementById('pick');
 const pickFolder = document.getElementById('pick-folder');
 const sampleSelect = document.getElementById('sample');
+const tessellationSelect = document.getElementById('tessellation');
+let lastFiles = null;
+let loadingFiles = false;
 const files = document.getElementById('files');
 const folder = document.getElementById('folder');
 const dropzone = document.getElementById('dropzone');
@@ -582,6 +585,8 @@ function applyMaps(material) {
 }
 
 function applyShading() {
+  fallbackMaterial.wireframe = shading === 'wireframe';
+  fallbackMaterial.needsUpdate = true;
   for (const material of currentMaterials) {
     material.flatShading = shading === 'flat';
     material.wireframe = shading === 'wireframe';
@@ -1000,12 +1005,12 @@ function rebuildSubdivision() {
   renderPanel(model);
 }
 
-async function showModel(objFile, mtl, extra) {
+async function showModel(objFile, mtl, extra, preserveView) {
   setStatus(`Parsing ${objFile.name}…`);
 
   const obj = await objFile.arrayBuffer();
   const started = performance.now();
-  const { model, heapBytes } = await parseAsync(obj, mtl.mtl, mtl.mtlName);
+  const { model, heapBytes } = await parseAsync(obj, mtl.mtl, mtl.mtlName, tessellationSelect.value);
   parseMs = performance.now() - started;
   heapMb = heapBytes / 1048576;
   hiddenShapes = new Set();
@@ -1069,13 +1074,14 @@ async function showModel(objFile, mtl, extra) {
   applyHeatmap();
   applyPose();
   if (subdivLevel > 0) rebuildSubdivision();
-  frame(current);
+  if (!preserveView) frame(current);
   renderPanel(model);
 
   const triangles = model.shapes.reduce((n, s) => n + s.triangleCount, 0);
   const parts = [
     `${objFile.name}: ${triangles} triangles`,
     `${model.shapes.length} shape${model.shapes.length === 1 ? '' : 's'}`,
+    tessellationSelect.selectedOptions[0].textContent,
     `${model.materials.length} material${model.materials.length === 1 ? '' : 's'}`,
     ...extra,
     ...(skinData ? [`${skinData.joints.length} bones`] : []),
@@ -1087,7 +1093,19 @@ async function showModel(objFile, mtl, extra) {
   );
 }
 
-async function handleFiles(list) {
+async function handleFiles(list, preserveView = false) {
+  if (loadingFiles) return;
+  loadingFiles = true;
+  tessellationSelect.disabled = true;
+  try {
+    await loadFiles(Array.from(list), preserveView);
+  } finally {
+    loadingFiles = false;
+    tessellationSelect.disabled = !lastFiles;
+  }
+}
+
+async function loadFiles(list, preserveView) {
   if (!tinyobj) {
     setStatus('The WebAssembly module is still loading…', 'warn');
     return;
@@ -1130,7 +1148,8 @@ async function handleFiles(list) {
   if (images.length) extra.push(`${images.length} textures`);
 
   try {
-    await showModel(objFile, mtl, extra);
+    await showModel(objFile, mtl, extra, preserveView);
+    lastFiles = all;
   } catch (error) {
     setStatus(`Failed to load ${objFile.name}: ${error.message}`, 'error');
   }
@@ -1210,6 +1229,9 @@ pick.addEventListener('click', () => files.click());
 pickFolder.addEventListener('click', () => folder.click());
 
 const SAMPLES = {
+  'tess-concave': [[new URL('./samples/tess-concave.obj', import.meta.url).href, 'tess-concave.obj']],
+  'tess-convex': [[new URL('./samples/tess-convex.obj', import.meta.url).href, 'tess-convex.obj']],
+  'tess-collinear': [[new URL('./samples/tess-collinear.obj', import.meta.url).href, 'tess-collinear.obj']],
   cornell: [
     [new URL('./samples/cornell_box.obj', import.meta.url).href, 'cornell_box.obj'],
     [new URL('./samples/cornell_box.mtl', import.meta.url).href, 'cornell_box.mtl'],
@@ -1233,11 +1255,18 @@ sampleSelect.addEventListener('change', async () => {
         return new File([await response.blob()], name);
       }),
     );
+    if (key.startsWith('tess-')) {
+      shading = 'wireframe';
+      shadingSelect.value = shading;
+    }
     await handleFiles(files);
   } catch (error) {
     setStatus(`Failed to load sample: ${error.message}`, 'error');
   }
   sampleSelect.value = '';
+});
+tessellationSelect.addEventListener('change', () => {
+  if (lastFiles) handleFiles(lastFiles, true);
 });
 files.addEventListener('change', () => {
   if (files.files?.length) handleFiles(files.files);
@@ -1467,6 +1496,8 @@ function initParseWorker() {
     };
     parseWorker.onerror = () => {
       parseWorker = null;
+      pendingParse?.reject(new Error('Background parser failed'));
+      pendingParse = null;
       setStatus('Background parser failed; falling back to the main thread.', 'warn');
     };
   } catch {
@@ -1474,9 +1505,9 @@ function initParseWorker() {
   }
 }
 
-function parseAsync(obj, mtl, mtlName) {
+function parseAsync(obj, mtl, mtlName, tessellation) {
   if (!parseWorker) {
-    const model = tinyobj.parse(obj, mtl ? { mtl, mtlName } : {});
+    const model = tinyobj.parse(obj, { mtl, mtlName, tessellation });
     return Promise.resolve({
       model,
       heapBytes: tinyobj.module.HEAPU8.byteLength,
@@ -1486,8 +1517,8 @@ function parseAsync(obj, mtl, mtlName) {
     const id = ++parseId;
     pendingParse = { id, resolve, reject };
     const transfer = [obj];
-    if (mtl) transfer.push(mtl);
-    parseWorker.postMessage({ id, obj, mtl, mtlName }, transfer);
+    if (mtl) transfer.push(mtl instanceof ArrayBuffer ? mtl : mtl.buffer);
+    parseWorker.postMessage({ id, obj, mtl, mtlName, tessellation }, transfer);
   });
 }
 

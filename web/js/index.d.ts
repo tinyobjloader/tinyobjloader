@@ -56,6 +56,8 @@ export interface TinyObjInitOptions {
 export type Source = string | Uint8Array | ArrayBuffer | ArrayBufferView;
 
 export interface ParseOptions {
+  /** Polygon tessellation mode. Defaults to adaptive. Output is always triangles. */
+  tessellation?: 'adaptive' | 'ear' | 'shape' | 'area' | 'quad';
   /** `.mtl` source. Only consulted when the `.obj` references `mtllib`. */
   mtl?: Source | null;
   /**

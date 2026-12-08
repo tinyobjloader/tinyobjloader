@@ -8,11 +8,11 @@ import { initTinyObj } from '../js/index.js';
 let tinyobj = null;
 
 self.onmessage = async (event) => {
-  const { id, obj, mtl, mtlName } = event.data;
+  const { id, obj, mtl, mtlName, tessellation } = event.data;
   try {
     if (!tinyobj) tinyobj = await initTinyObj();
     self.postMessage({ id, type: 'progress', stage: 'parsing' });
-    const model = tinyobj.parse(obj, mtl ? { mtl, mtlName } : {});
+    const model = tinyobj.parse(obj, { mtl, mtlName, tessellation });
     const result = {
       id,
       type: 'done',

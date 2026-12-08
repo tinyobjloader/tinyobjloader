@@ -339,6 +339,11 @@
       <button id="pick-folder" type="button">Choose folder</button>
       <select id="sample" title="Load a sample model">
         <option value="">Samples…</option>
+        <optgroup label="Tessellation">
+          <option value="tess-concave">Concave polygons</option>
+          <option value="tess-convex">Tilted convex ellipses</option>
+          <option value="tess-collinear">Collinear edges</option>
+        </optgroup>
         <option value="cornell">Cornell box</option>
         <option value="torus">Creased torus (subd)</option>
         <option value="grids">Subdivision grids</option>
@@ -349,6 +354,16 @@
     </header>
 
     <div id="toolbar">
+      <label>
+        Tessellation
+        <select id="tessellation" disabled>
+          <option value="adaptive">Adaptive</option>
+          <option value="ear">Ear clipping</option>
+          <option value="shape">Triangle shape</option>
+          <option value="area">Equal area</option>
+          <option value="quad">Quad pairing (triangles)</option>
+        </select>
+      </label>
       <label>
         Shading
         <select id="shading">
