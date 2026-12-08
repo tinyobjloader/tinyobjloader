@@ -26,6 +26,7 @@
 
 static unsigned char g_scratch[1 << 18];
 static uint32_t g_out[3 * MAXN];
+static uint8_t g_pair[MAXN];
 
 static void check(const tobj_tess_result *r, uint32_t n) {
   if (r->status == TOBJ_TESS_INVALID || r->status == TOBJ_TESS_OOM) abort();
@@ -104,10 +105,28 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   dd.scratch = g_scratch;
   dd.scratch_size = ss;
   dd.quality = quality;
+  dd.out_pair = g_pair;
   tobj_tess_result r;
   tobj_tess_polygon_d(&dd, &r);
   check(&r, n);
-  if (quality && r.status == TOBJ_TESS_OK) check_orient(pd, n, &r);
+  if (quality && r.status == TOBJ_TESS_OK) {
+    check_orient(pd, n, &r);
+    /* QUAD: a pair shares its diagonal, and swapping it to the other
+     * diagonal keeps every triangle facing the same way (convex quad) */
+    int any = 0;
+    for (uint32_t t = 0; t < r.num_triangles; t++) {
+      if (!g_pair[t]) continue;
+      uint32_t *a = r.indices + 3 * t, *b = a + 3;
+      if (t + 1 >= r.num_triangles || g_pair[t + 1] || a[1] != b[2] || a[2] != b[1])
+        abort();
+      uint32_t x = a[0], A = a[1], y = b[0], B = a[2];
+      a[0] = x; a[1] = A; a[2] = y;
+      b[0] = y; b[1] = B; b[2] = x;
+      any = 1;
+      t++;
+    }
+    if (any) check_orient(pd, n, &r);
+  }
 
   tobj_tess_desc_f df;
   memset(&df, 0, sizeof df);

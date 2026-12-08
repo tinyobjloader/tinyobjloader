@@ -52,11 +52,17 @@ enum {
  *          faces the 3D criterion (opposite angles summing past 180 deg).
  *   AREA   equal areas: DP minimising the sum of squared areas (= the area
  *          variance, the total being fixed), then flips that lower it.
+ *   QUAD   SHAPE, then the triangles paired into strictly convex quads: a
+ *          maximum matching of the dual tree (most pairs, then the most
+ *          rectangular). Each pair is emitted consecutively, sharing its
+ *          diagonal as the first triangle's edge 1->2 and the second's
+ *          2->1, and flagged in tobj_tess_desc.out_pair.
  * Other values behave as DEFAULT. */
 enum {
   TOBJ_TESS_QUALITY_DEFAULT = 0,
   TOBJ_TESS_QUALITY_SHAPE = 1,
-  TOBJ_TESS_QUALITY_AREA = 2
+  TOBJ_TESS_QUALITY_AREA = 2,
+  TOBJ_TESS_QUALITY_QUAD = 3
 };
 
 /* Faces with 5..TOBJ_TESS_DP_MAX corners are triangulated by an exact

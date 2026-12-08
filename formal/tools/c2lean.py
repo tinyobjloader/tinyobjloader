@@ -144,6 +144,12 @@ FUNCTIONS = [
     "tobj_tess_axis_plane_d",
     "tobj_tess_improve_f",
     "tobj_tess_improve_d",
+    "tobj_tess_quad_score_f",
+    "tobj_tess_quad_score_d",
+    "tobj_tess_pair_quad_f",
+    "tobj_tess_pair_quad_d",
+    "tobj_tess_pair_f",
+    "tobj_tess_pair_d",
 ]
 
 # String literals live in one read-only block at this index.

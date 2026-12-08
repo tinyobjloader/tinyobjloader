@@ -177,6 +177,156 @@ static int TOBJ_TESS_T(tobj_tess_axis_plane)(const TOBJ_TESS_REAL *p,
   return 0;
 }
 
+/* Rectangularity of the 3D quad a,b,c,d (in ring order): 1 - the largest
+ * squared corner cosine, so 1 for a rectangle and near 0 for a sliver. */
+static double TOBJ_TESS_T(tobj_tess_quad_score)(const TOBJ_TESS_REAL *p,
+                                                const uint32_t *q) {
+  double worst = 0.0;
+  for (uint32_t k = 0; k < 4u; k++) {
+    uint32_t c = q[k], a = q[(k + 3u) % 4u], b = q[(k + 1u) % 4u];
+    double d, c2;
+    TOBJ_TESS_T(tobj_tess_dotcross)(p, a, b, c, &d, &c2);
+    double l = d * d + c2; /* |u|^2 |v|^2 */
+    if (!(l > 0.0) || !tobj_is_finite(l)) return 0.0;
+    double cs = d * d / l;
+    if (cs > worst) worst = cs;
+  }
+  return 1.0 - worst;
+}
+
+/* The quad of triangle t's half-edge e and its twin, as (x, A, y, B) for
+ * t = (A, B, x) around e = A->B and the twin's apex y; 1 if it is strictly
+ * convex (both other-diagonal triangles turn with the winding). */
+static int TOBJ_TESS_T(tobj_tess_pair_quad)(const tobj_tess_work *w,
+                                            const uint32_t *out,
+                                            const uint32_t *nb, uint32_t e,
+                                            int ws, uint32_t *q) {
+  uint32_t t = e / 3u, s = e % 3u, g = nb[e], u = g / 3u, r = g % 3u;
+  uint32_t A = out[3u * t + s], B = out[3u * t + (s + 1u) % 3u];
+  uint32_t x = out[3u * t + (s + 2u) % 3u], y = out[3u * u + (r + 2u) % 3u];
+  q[0] = x;
+  q[1] = A;
+  q[2] = y;
+  q[3] = B;
+  return ws * tobj_orient_sign(tobj_tess_pt((tobj_tess_work *)w, A),
+                               tobj_tess_pt((tobj_tess_work *)w, y),
+                               tobj_tess_pt((tobj_tess_work *)w, x)) > 0 &&
+         ws * tobj_orient_sign(tobj_tess_pt((tobj_tess_work *)w, y),
+                               tobj_tess_pt((tobj_tess_work *)w, B),
+                               tobj_tess_pt((tobj_tess_work *)w, x)) > 0;
+}
+
+/* Pair the triangles into convex quads: a maximum matching of the dual
+ * tree (a polygon triangulation's dual is a tree), by the number of pairs
+ * first and the summed rectangularity second (leaf-up DP, no recursion).
+ * Rewrites out so each pair is consecutive, the first triangle's edge
+ * 1->2 being the second's edge 2->1 (their shared diagonal), and sets
+ * out_pair[t] = 1 on the first of each pair. The arrays are the flip
+ * pass's, reused: nb (twins) is read, the others are free. */
+static void TOBJ_TESS_T(tobj_tess_pair)(const TOBJ_TESS_REAL *pts,
+                                        const tobj_tess_work *w, uint32_t n,
+                                        uint32_t *out, int ws,
+                                        const uint32_t *nb, uint32_t *stk,
+                                        uint32_t *idx, uint8_t *mark,
+                                        uint64_t *key, uint8_t *out_pair) {
+  const uint32_t NONE = 0xffffffffu;
+  uint32_t T = n - 2u;
+  uint32_t *parent = stk, *order = stk + T, *choice = stk + 2u * T;
+  uint32_t *pe = idx; /* half-edge from a triangle to its parent */
+  double *fs = (double *)key, *as = fs + T;
+  uint32_t *fc = (uint32_t *)(as + T), *ac = fc + T;
+  uint32_t q[4];
+  for (uint32_t t = 0; t < T; t++) {
+    mark[t] = 0;
+    parent[t] = NONE;
+    choice[t] = NONE;
+  }
+  uint32_t head = 0, tail = 1;
+  order[0] = 0;
+  mark[0] = 1;
+  while (head < tail) {
+    uint32_t v = order[head];
+    head++;
+    for (uint32_t s = 0; s < 3u; s++) {
+      uint32_t g = nb[3u * v + s];
+      if (g == NONE || mark[g / 3u]) continue;
+      mark[g / 3u] = 1;
+      parent[g / 3u] = v;
+      pe[g / 3u] = g;
+      order[tail] = g / 3u;
+      tail++;
+    }
+  }
+  for (uint32_t i = tail; i > 0u; i--) {
+    uint32_t v = order[i - 1u];
+    uint32_t c0 = 0;
+    double s0 = 0.0;
+    for (uint32_t s = 0; s < 3u; s++) {
+      uint32_t g = nb[3u * v + s];
+      if (g == NONE || g / 3u == parent[v] || parent[g / 3u] != v) continue;
+      c0 += ac[g / 3u];
+      s0 += as[g / 3u];
+    }
+    fc[v] = c0;
+    fs[v] = s0;
+    ac[v] = c0;
+    as[v] = s0;
+    for (uint32_t s = 0; s < 3u; s++) {
+      uint32_t g = nb[3u * v + s];
+      if (g == NONE || g / 3u == parent[v] || parent[g / 3u] != v) continue;
+      uint32_t c = g / 3u;
+      if (!TOBJ_TESS_T(tobj_tess_pair_quad)(w, out, nb, pe[c], ws, q)) continue;
+      uint32_t cc = c0 - ac[c] + fc[c] + 1u;
+      double cs = s0 - as[c] + fs[c] + TOBJ_TESS_T(tobj_tess_quad_score)(pts, q);
+      if (cc > ac[v] || (cc == ac[v] && cs > as[v] + 1e-12)) {
+        ac[v] = cc;
+        as[v] = cs;
+        choice[v] = c;
+      }
+    }
+  }
+  /* top-down: mark[t] = 1 if t is paired with its parent */
+  for (uint32_t t = 0; t < T; t++) {
+    mark[t] = 0;
+    pe[t] = NONE; /* now: partner */
+  }
+  for (uint32_t i = 0; i < tail; i++) {
+    uint32_t v = order[i];
+    if (mark[v] || choice[v] == NONE) continue;
+    mark[choice[v]] = 1;
+    pe[v] = choice[v];
+    pe[choice[v]] = v;
+  }
+  uint32_t *tmp = (uint32_t *)key;
+  uint32_t k = 0;
+  for (uint32_t t = 0; t < T; t++) mark[t] = 0;
+  for (uint32_t t = 0; t < T; t++) {
+    if (mark[t]) continue;
+    mark[t] = 1;
+    uint32_t pt = pe[t];
+    if (pt == NONE) {
+      tmp[3u * k] = out[3u * t];
+      tmp[3u * k + 1u] = out[3u * t + 1u];
+      tmp[3u * k + 2u] = out[3u * t + 2u];
+      if (out_pair) out_pair[k] = 0;
+      k++;
+      continue;
+    }
+    mark[pt] = 1;
+    uint32_t pair2[2] = {t, pt};
+    for (uint32_t z = 0; z < 2u; z++) {
+      uint32_t a = pair2[z], b = pair2[1u - z], s = 0;
+      while (s < 2u && (nb[3u * a + s] == NONE || nb[3u * a + s] / 3u != b)) s++;
+      tmp[3u * k] = out[3u * a + (s + 2u) % 3u];
+      tmp[3u * k + 1u] = out[3u * a + s];
+      tmp[3u * k + 2u] = out[3u * a + (s + 1u) % 3u];
+      if (out_pair) out_pair[k] = z == 0 ? 1u : 0u;
+      k++;
+    }
+  }
+  for (uint32_t i = 0; i < 3u * T; i++) out[i] = tmp[i];
+}
+
 /* Diagonal flips on the n-2 triangles in `out` (each strictly convex with
  * the ring's winding) toward the quality objective. Boundary edges never
  * change and a flip is taken only if both new triangles are strictly
@@ -185,7 +335,7 @@ static int TOBJ_TESS_T(tobj_tess_axis_plane)(const TOBJ_TESS_REAL *p,
 static void TOBJ_TESS_T(tobj_tess_improve)(const TOBJ_TESS_REAL *pts,
                                            tobj_tess_work *w, uint32_t n,
                                            uint32_t *out, uint32_t quality,
-                                           unsigned char *buf) {
+                                           unsigned char *buf, uint8_t *out_pair) {
   const uint32_t NONE = 0xffffffffu;
   uint32_t h = 3u * (n - 2u);
   size_t q4 = tobj_tess_align((size_t)h * sizeof(uint32_t), 16);
@@ -284,7 +434,9 @@ static void TOBJ_TESS_T(tobj_tess_improve)(const TOBJ_TESS_REAL *pts,
         sp++;
       }
     }
-  }
+  }  if (quality == TOBJ_TESS_QUALITY_QUAD)
+    TOBJ_TESS_T(tobj_tess_pair)(pts, w, n, out, ws, nb, stk, idx, mark, key,
+                                out_pair);
 }
 
 /* Optimal triangulation of a simple ring (5 <= n <= TOBJ_TESS_DP_MAX) by
@@ -303,7 +455,7 @@ static int TOBJ_TESS_T(tobj_tess_try_dp)(const TOBJ_TESS_REAL *pts,
   if (n < 5u || n > TOBJ_TESS_DP_MAX || w->dpq == NULL) return 0;
   int ws = tobj_tess_winding(w, n);
   if (n > TOBJ_TESS_DP_CONVEX_MAX && quality != TOBJ_TESS_QUALITY_SHAPE &&
-      quality != TOBJ_TESS_QUALITY_AREA) {
+      quality != TOBJ_TESS_QUALITY_AREA && quality != TOBJ_TESS_QUALITY_QUAD) {
     uint32_t convex = 0;
     for (uint32_t i = 0; i < n; i++)
       if (ws * tobj_orient_sign(tobj_tess_pt(w, (i + n - 1u) % n),
@@ -452,13 +604,17 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
   } else {
     status = tobj_tess_run2d(w, n, out, desc->flags);
   }
+  if (desc->out_pair)
+    for (uint32_t t = 0; t < tri; t++) desc->out_pair[t] = 0;
   if ((desc->quality == TOBJ_TESS_QUALITY_SHAPE ||
-       desc->quality == TOBJ_TESS_QUALITY_AREA) && n >= 4u &&
+       desc->quality == TOBJ_TESS_QUALITY_AREA ||
+       desc->quality == TOBJ_TESS_QUALITY_QUAD) && n >= 4u &&
       status == TOBJ_TESS_OK &&
       !(desc->flags & (TOBJ_TESS_FLAG_FORCE_FAN | TOBJ_TESS_FLAG_ASSUME_CONVEX)) &&
       desc->scratch_size >= tobj_tess_scratch_size_quality(n))
     TOBJ_TESS_T(tobj_tess_improve)(desc->points, w, n, out, desc->quality,
-                                   sb + tobj_tess_scratch_size_dp(n));
+                                   sb + tobj_tess_scratch_size_dp(n),
+                                   desc->out_pair);
 
 
   result->indices = out;
@@ -525,7 +681,8 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
     scratch_have = sizeof(stackbuf);
   } else if (desc->alloc && desc->alloc->alloc) {
     scratch_have = (desc->quality == TOBJ_TESS_QUALITY_SHAPE ||
-                    desc->quality == TOBJ_TESS_QUALITY_AREA)
+                    desc->quality == TOBJ_TESS_QUALITY_AREA ||
+                    desc->quality == TOBJ_TESS_QUALITY_QUAD)
                        ? tobj_tess_scratch_size_quality(n)
                        : tobj_tess_scratch_size_dp(n);
     scratch = desc->alloc->alloc(desc->alloc->ud, scratch_have);
@@ -603,14 +760,18 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
   } else {
     status = tobj_tess_run2d(&w, n, out, desc->flags);
   }
+  if (desc->out_pair)
+    for (uint32_t t = 0; t < tri; t++) desc->out_pair[t] = 0;
   if ((desc->quality == TOBJ_TESS_QUALITY_SHAPE ||
-       desc->quality == TOBJ_TESS_QUALITY_AREA) && n >= 4u &&
+       desc->quality == TOBJ_TESS_QUALITY_AREA ||
+       desc->quality == TOBJ_TESS_QUALITY_QUAD) && n >= 4u &&
       status == TOBJ_TESS_OK &&
       !(desc->flags & (TOBJ_TESS_FLAG_FORCE_FAN | TOBJ_TESS_FLAG_ASSUME_CONVEX)) &&
       scratch_have >= tobj_tess_scratch_size_quality(n))
     TOBJ_TESS_T(tobj_tess_improve)(desc->points, &w, n, out, desc->quality,
                                    (unsigned char *)scratch +
-                                       tobj_tess_scratch_size_dp(n));
+                                       tobj_tess_scratch_size_dp(n),
+                                   desc->out_pair);
 
 
   if (scratch_alloc) desc->alloc->free(desc->alloc->ud, scratch);
@@ -655,7 +816,8 @@ static int TOBJ_TESS_T(tobj_tess_face_poly)(TOBJ_TESS_REAL *ring, uint32_t n,
                                             void *scratch, size_t scratch_size,
                                             uint32_t *ftri, uint32_t *out_ntri,
                                             uint8_t *out_status, size_t f,
-                                            uint32_t flags, uint32_t quality) {
+                                            uint32_t flags, uint32_t quality,
+                                            uint8_t *pair) {
   TOBJ_TESS_T(tobj_tess_desc) desc;
   desc.points = ring;
   desc.n = n;
@@ -669,6 +831,7 @@ static int TOBJ_TESS_T(tobj_tess_face_poly)(TOBJ_TESS_REAL *ring, uint32_t n,
   desc.scratch_size = scratch_size;
   desc.alloc = NULL;
   desc.quality = quality;
+  desc.out_pair = pair;
   tobj_tess_result res;
   tobj_tess_status ts;
   ts = TOBJ_TESS_T(tobj_tess_polygon_core)(&desc, &res);
@@ -692,7 +855,8 @@ int TOBJ_TESS_T(tobj_tess_faces_quality)(
     size_t cstride, const uint32_t *arity, const uint8_t *posok, size_t nf,
     TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
     uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
-    uint8_t *out_status, size_t *out_count, uint32_t flags, uint32_t quality) {
+    uint8_t *out_status, size_t *out_count, uint32_t flags, uint32_t quality,
+    uint8_t *out_pair) {
   size_t k = 0; /* uint32 units written to out */
   size_t c = 0; /* first corner of the current face */
   for (size_t f = 0; f < nf; f = f + 1) {
@@ -718,9 +882,12 @@ int TOBJ_TESS_T(tobj_tess_faces_quality)(
       int r;
       r = TOBJ_TESS_T(tobj_tess_face_poly)(ring, n, out, k, scratch, scratch_size,
                                           ftri, out_ntri, out_status, f, flags,
-                                          quality);
+                                          quality,
+                                          out_pair ? out_pair + k / 3u : NULL);
       if (r != 0) return -1;
     }
+    if (out_pair && (n == 3u || !posok[f]))
+      for (uint32_t t = 0; t < out_ntri[f]; t = t + 1u) out_pair[k / 3u + t] = 0u;
     k = k + 3u * (size_t)out_ntri[f];
     c = c + n;
   }
@@ -737,7 +904,7 @@ int TOBJ_TESS_T(tobj_tess_faces_flags)(
   return TOBJ_TESS_T(tobj_tess_faces_quality)(
       points, npts, corner_v, cstride, arity, posok, nf, ring, ring_cap,
       scratch, scratch_size, ftri, out, out_cap, out_ntri, out_status,
-      out_count, flags, 0u);
+      out_count, flags, 0u, NULL);
 }
 
 int TOBJ_TESS_T(tobj_tess_faces)(

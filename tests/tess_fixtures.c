@@ -229,15 +229,31 @@ static void check_crossings(const double *p2, const uint32_t *t, uint32_t T,
 
 static void check_valid(const double *p3, uint32_t n, const uint32_t *t,
                         uint32_t T) {
+  /* Checked in the projection dropping the dominant Newell axis (as the
+   * core projects); for a face in an axis plane that is the face itself. */
+  double nn[3] = {0, 0, 0};
+  for (uint32_t i = 0; i < n; i++) {
+    const double *a = p3 + 3 * i, *b = p3 + 3 * ((i + 1) % n);
+    nn[0] += (a[1] - b[1]) * (a[2] + b[2]);
+    nn[1] += (a[2] - b[2]) * (a[0] + b[0]);
+    nn[2] += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  int ax = 2;
+  if (fabs(nn[0]) > fabs(nn[1]) && fabs(nn[0]) > fabs(nn[2])) ax = 0;
+  else if (fabs(nn[1]) > fabs(nn[2])) ax = 1;
+  for (int k = 2; k >= 0; k--) { /* a constant axis wins: exact */
+    int same = 1;
+    for (uint32_t i = 1; i < n && same; i++) same = p3[3 * i + k] == p3[k];
+    if (same) {
+      ax = k;
+      break;
+    }
+  }
+  int u = ax == 0 ? 1 : 0, v = ax == 2 ? 1 : 2;
   double *p2 = malloc(2 * sizeof(double) * n);
   for (uint32_t i = 0; i < n; i++) {
-    p2[2 * i] = p3[3 * i];
-    p2[2 * i + 1] = p3[3 * i + 1];
-    if (p3[3 * i + 2] != p3[2]) {
-      FAIL("check=valid needs a z = const face");
-      free(p2);
-      return;
-    }
+    p2[2 * i] = p3[3 * i + u];
+    p2[2 * i + 1] = p3[3 * i + v];
   }
   uint32_t m = 0;
   for (uint32_t i = 0; i < n; i++)
@@ -267,7 +283,10 @@ static unsigned char *g_scratch;
 static size_t g_scratch_cap;
 static uint32_t *g_out, *g_out2;
 static uint32_t g_out_cap;
-static uint32_t g_quality; /* --quality=shape|area */
+static uint32_t g_quality; /* --quality=shape|area|quad */
+static uint8_t *g_pair;
+static uint32_t *g_alt;
+static size_t g_paired, g_tris;
 static double g_sum_minang, g_sum_cv, g_sum_minang0, g_sum_cv0;
 static size_t g_nmetric;
 
@@ -324,6 +343,7 @@ static tobj_tess_result tess(const double *p, uint32_t n, uint32_t flags,
   d.scratch = g_scratch;
   d.scratch_size = scratch;
   d.quality = g_quality;
+  d.out_pair = g_pair;
   tobj_tess_result r;
   tobj_tess_polygon_d(&d, &r);
   return r;
@@ -340,6 +360,8 @@ static void check_face(const double *p, uint32_t n, face_spec sp) {
     g_out_cap = 3u * n;
     g_out = realloc(g_out, g_out_cap * sizeof *g_out);
     g_out2 = realloc(g_out2, g_out_cap * sizeof *g_out2);
+    g_alt = realloc(g_alt, g_out_cap * sizeof *g_alt);
+    g_pair = realloc(g_pair, n);
   }
   tobj_tess_result r = tess(p, n, 0, need, g_out);
   if (r.num_triangles != n - 2) {
@@ -366,6 +388,29 @@ static void check_face(const double *p, uint32_t n, face_spec sp) {
       }
   if (sp.check == CHECK_VALID) check_valid(p, n, g_out, r.num_triangles);
 
+  if (g_quality == TOBJ_TESS_QUALITY_QUAD && r.status == TOBJ_TESS_OK &&
+      sp.check == CHECK_VALID) {
+    /* each pair shares its diagonal as documented, and swapping every pair
+     * to its other diagonal is still valid: every quad is strictly convex */
+    memcpy(g_alt, g_out, 3u * sizeof(uint32_t) * r.num_triangles);
+    for (uint32_t t = 0; t < r.num_triangles; t++) {
+      g_tris++;
+      if (!g_pair[t]) continue;
+      const uint32_t *a = g_out + 3 * t, *b = a + 3;
+      if (t + 1 >= r.num_triangles || g_pair[t + 1] || a[1] != b[2] || a[2] != b[1]) {
+        FAIL("bad pair at triangle %u", t);
+        return;
+      }
+      uint32_t x = a[0], A = a[1], y = b[0], B = a[2];
+      uint32_t *c = g_alt + 3 * t;
+      c[0] = x; c[1] = A; c[2] = y;
+      c[3] = y; c[4] = B; c[5] = x;
+      g_paired += 2;
+      t++;
+      g_tris++;
+    }
+    check_valid(p, n, g_alt, r.num_triangles);
+  }
   if (g_quality) {
     if (sp.check != CHECK_VALID || r.status != TOBJ_TESS_OK || n < 4) return;
     uint32_t q = g_quality;
@@ -482,11 +527,15 @@ int main(int argc, char **argv) {
       const char *q = argv[i] + 10;
       g_quality = !strcmp(q, "shape") ? TOBJ_TESS_QUALITY_SHAPE
                   : !strcmp(q, "area") ? TOBJ_TESS_QUALITY_AREA
+                  : !strcmp(q, "quad") ? TOBJ_TESS_QUALITY_QUAD
                                        : 0;
       continue;
     }
     bad |= run_file(argv[i]);
   }
+  if (g_quality == TOBJ_TESS_QUALITY_QUAD && g_tris)
+    printf("tess_fixtures: %zu of %zu triangles paired into convex quads\n",
+           g_paired, g_tris);
   if (g_quality && g_nmetric)
     printf("tess_fixtures: %zu faces, mean min angle %.2f deg (default %.2f), "
            "mean area CV %.3f (default %.3f)\n",
