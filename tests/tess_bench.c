@@ -10,6 +10,10 @@
  *   ear     TOBJ_TESS_FLAG_NO_DP, full scratch (ear clipping, z-order)
  *   ear-lin TOBJ_TESS_FLAG_NO_DP, plain scratch (linear ear search)
  *   fan     TOBJ_TESS_FLAG_FORCE_FAN (lower bound; invalid on concave)
+ *
+ * Then, per shape, the quality objectives (TOBJ_TESS_QUALITY_*): time,
+ * smallest triangle angle, area coefficient of variation, and for QUAD
+ * the share of triangles paired into convex quads.
  */
 #define _POSIX_C_SOURCE 199309L
 #include "tobj_tess.h"
@@ -118,8 +122,8 @@ static double now(void) {
   return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
 }
 
-static double run(const double *p, uint32_t n, uint32_t flags, size_t sz,
-                  void *scratch, uint32_t *out, int *status) {
+static double run_q(const double *p, uint32_t n, uint32_t flags, uint32_t quality,
+                    size_t sz, void *scratch, uint32_t *out, uint8_t *pair, int *status) {
   tobj_tess_desc_d d;
   memset(&d, 0, sizeof d);
   d.points = p;
@@ -129,6 +133,8 @@ static double run(const double *p, uint32_t n, uint32_t flags, size_t sz,
   d.out_cap = 3u * n;
   d.scratch = scratch;
   d.scratch_size = sz;
+  d.quality = quality;
+  d.out_pair = pair;
   tobj_tess_result r;
   uint32_t reps = 1;
   double t;
@@ -143,7 +149,73 @@ static double run(const double *p, uint32_t n, uint32_t flags, size_t sz,
   return 1e6 * t / reps;
 }
 
+static double run(const double *p, uint32_t n, uint32_t flags, size_t sz,
+                  void *scratch, uint32_t *out, int *status) {
+  return run_q(p, n, flags, 0, sz, scratch, out, NULL, status);
+}
+
 typedef uint32_t (*shape_fn)(double *, uint32_t);
+
+static void metrics(const double *p, const uint32_t *t, uint32_t nt, double *min_angle,
+                    double *avg_min, double *cv) {
+  double mn = 180.0, s = 0.0, s2 = 0.0, am = 0.0;
+  for (uint32_t k = 0; k < nt; k++) {
+    const double *v[3] = {p + 3 * t[3 * k], p + 3 * t[3 * k + 1], p + 3 * t[3 * k + 2]};
+    double a = 0.5 * fabs((v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) -
+                          (v[1][1] - v[0][1]) * (v[2][0] - v[0][0]));
+    s += a;
+    s2 += a * a;
+    double tm = 180.0;
+    for (int i = 0; i < 3; i++) {
+      const double *o = v[i], *x = v[(i + 1) % 3], *y = v[(i + 2) % 3];
+      double ux = x[0] - o[0], uy = x[1] - o[1], wx = y[0] - o[0], wy = y[1] - o[1];
+      double ang = atan2(fabs(ux * wy - uy * wx), ux * wx + uy * wy) * (180.0 / PI);
+      if (ang < tm) tm = ang;
+    }
+    am += tm;
+    if (tm < mn) mn = tm;
+  }
+  *avg_min = am / nt;
+  double mean = s / nt;
+  *min_angle = mn;
+  *cv = sqrt(fmax(0.0, s2 / nt - mean * mean)) / mean;
+}
+
+static void quality_table(const char *name, shape_fn f, const uint32_t *ns, int cnt) {
+  static const char *qn[4] = {"default", "shape", "area", "quad"};
+  printf("\n%s, quality modes: us/face, min angle and mean per-triangle min angle (deg),\n  area CV, quad pairs\n", name);
+  printf("%7s", "n");
+  for (int q = 0; q < 4; q++) printf(" | %-32s", qn[q]);
+  printf("\n");
+  for (int i = 0; i < cnt; i++) {
+    uint32_t cap = ns[i] + 8;
+    double *p = malloc(sizeof(double) * 3 * cap);
+    uint32_t *out = malloc(sizeof(uint32_t) * 3 * cap);
+    uint8_t *pair = malloc(cap);
+    uint32_t n = f(p, ns[i]);
+    size_t sz = tobj_tess_scratch_size_quality(n);
+    void *scratch = malloc(sz);
+    printf("%7u", n);
+    for (uint32_t q = 0; q < 4; q++) {
+      int st;
+      double us = run_q(p, n, 0, q, sz, scratch, out, q == 3 ? pair : NULL, &st);
+      double mn, am, cv;
+      metrics(p, out, n - 2, &mn, &am, &cv);
+      char pr[16] = "";
+      if (q == 3) {
+        uint32_t paired = 0;
+        for (uint32_t k = 0; k < n - 2; k++) paired += pair[k] ? 2u : 0u;
+        snprintf(pr, sizeof pr, "%3.0f%%", 100.0 * paired / (n - 2));
+      }
+      printf(" | %8.1f%c %4.1f %5.1f %5.2f %4s", us, st != 0 ? '*' : ' ', mn, am, cv, pr);
+    }
+    printf("\n");
+    free(scratch);
+    free(pair);
+    free(out);
+    free(p);
+  }
+}
 
 static void table(const char *name, shape_fn f, const uint32_t *ns, int cnt) {
   printf("\n%s (us/face; * = status not OK)\n", name);
@@ -180,5 +252,13 @@ int main(void) {
   table("wavy outline", shape_wavy, big, 5);
   table("comb", shape_comb, big, 5);
   table("square spiral", shape_spiral, big, 4);
+
+  static const uint32_t qs[] = {8, 16, 64, 256, 1024};
+  quality_table("regular n-gon", shape_regular, qs, 5);
+  quality_table("random convex", shape_convex, qs, 5);
+  quality_table("star (two radii)", shape_star, qs, 5);
+  quality_table("wavy outline", shape_wavy, qs + 2, 3);
+  quality_table("comb", shape_comb, qs + 2, 3);
+  quality_table("square spiral", shape_spiral, qs + 2, 3);
   return 0;
 }
