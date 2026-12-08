@@ -220,7 +220,42 @@ static void fuzz(void) {
 #undef RND
 }
 
+static void test_refine_budget(void) {
+  static const char obj[] =
+      "v -20 0 0\nv 0 0 0\nv 0 10 0\nv -20 10 0\nv 2 0 0\nv 2 10 0\n"
+      "f 4 3 2 1\nf 2 3 6 5\n";
+  tobj_load_config cfg = tobj_default_config();
+  cfg.triangulate = false;
+  tobj_scene_d sc;
+  int status = tobj_load_obj_from_memory_d(&sc, obj, sizeof obj - 1, &cfg, NULL);
+  CHECK(status == TOBJ_OK, "budget fixture load");
+  if (status != TOBJ_OK) return;
+  tobj_refine_options o = tobj_refine_default_options();
+  o.max_vertices_per_face = 16;
+  o.target_edge = 2;
+  tobj_refine_mesh m;
+  CHECK(tobj_refine_scene_d(&sc, &o, &m, NULL) == 0, "boundary budget");
+  CHECK(m.num_positions > 6, "expected splits on the smaller face");
+  size_t shared = 0;
+  for (size_t t = 0; t < m.num_triangles; ++t) {
+    for (size_t k = 0; k < 3; ++k) {
+      int a = m.indices[3 * t + k].vertex_index;
+      int b = m.indices[3 * t + (k + 1) % 3].vertex_index;
+      if ((a == 1 && b == 2) || (a == 2 && b == 1)) ++shared;
+    }
+  }
+  CHECK(shared == 2, "shared edge incidences: %zu", shared);
+  tobj_refine_mesh_free(&m);
+  o.target_area = 1e-300;
+  o.split_boundary = 0;
+  CHECK(tobj_refine_scene_d(&sc, &o, &m, NULL) == 0, "extreme lattice dimensions");
+  CHECK(m.num_positions == 6 && m.num_triangles == 4, "expected corners-only fallback");
+  tobj_refine_mesh_free(&m);
+  tobj_scene_free_d(&sc);
+}
+
 int main(void) {
+  test_refine_budget();
   for (int split = 1; split >= 0; split--) {
     run(TOBJ_REFINE_EQUAL_AREA, 4.0, split);
     run(TOBJ_REFINE_SHAPE, 4.0, split);

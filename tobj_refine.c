@@ -10,6 +10,7 @@
 #include "tobj_tess.h"
 
 #define REFINE_SMOOTH_PASSES 6
+#define REFINE_EDGE_UNSPLIT (SIZE_MAX - 1u)
 
 typedef struct {
   void *p;
@@ -83,7 +84,7 @@ typedef struct {
 /* First position index of the k - 1 points splitting edge (a, b) into k
  * equal parts, in min -> max index order; created once per edge, from the
  * endpoints alone, so faces sharing the edge share its points. SIZE_MAX on
- * allocation failure. */
+ * allocation failure. A zero count records a shared boundary split veto. */
 static size_t edge_points(refine_state *st, uint32_t a, uint32_t b, uint32_t k) {
   uint32_t lo = a < b ? a : b, hi = a < b ? b : a;
   uint64_t key = (((uint64_t)lo << 32) | hi) + 1u;
@@ -114,7 +115,7 @@ static size_t edge_points(refine_state *st, uint32_t a, uint32_t b, uint32_t k) 
     if (st->ekey[j] == key) return st->estart[j];
     j = (j + 1u) & (st->ecap - 1u);
   }
-  size_t start = st->pos.n / 3u;
+  size_t start = k ? st->pos.n / 3u : REFINE_EDGE_UNSPLIT;
   const double *pl = (const double *)st->pos.p + 3u * (size_t)lo,
                *ph = (const double *)st->pos.p + 3u * (size_t)hi;
   double a0[3] = {pl[0], pl[1], pl[2]}, d[3] = {ph[0] - pl[0], ph[1] - pl[1], ph[2] - pl[2]};
@@ -129,11 +130,10 @@ static size_t edge_points(refine_state *st, uint32_t a, uint32_t b, uint32_t k) 
   return start;
 }
 
-static uint32_t split_count(const double *a, const double *b, double h, size_t room) {
+static uint32_t split_count(const double *a, const double *b, double h) {
   double dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
   double r = sqrt(dx * dx + dy * dy + dz * dz) / h + 0.5;
-  uint32_t k = r < 1.0 ? 1u : r > 4096.0 ? 4096u : (uint32_t)r;
-  return k - 1u > room ? 1u : k;
+  return !(r >= 1.0) ? 1u : r > 4096.0 ? 4096u : (uint32_t)r;
 }
 
 static int emit_tri(refine_state *st, tobj_index a, tobj_index b, tobj_index c,
@@ -444,20 +444,28 @@ static int refine_face(refine_state *st, const tobj_scene_d *sc,
   if (ct == 0) return 0;
 
   /* lattice candidates: inside the box, at least h/2 from the boundary */
-  double h = sqrt(4.0 * target / 1.7320508075688772), rh = 0.8660254037844386 * h;
+  double h = sqrt(target) * sqrt(4.0 / 1.7320508075688772), rh = 0.8660254037844386 * h;
   double cx = 0.5 * (minx + maxx), cy = 0.5 * (miny + maxy);
-  long ni = (long)((maxx - minx) / (2.0 * h)) + 2, nj = (long)((maxy - miny) / (2.0 * rh)) + 2;
   size_t maxv = o->max_vertices_per_face ? o->max_vertices_per_face : 10000u;
-  if (maxv <= n) return 0;
+  if (maxv <= n || n >= (uint32_t)(INT32_MAX / 16)) return 0;
+  if (maxv > (size_t)(INT32_MAX / 16)) maxv = (size_t)(INT32_MAX / 16);
+  double nx = (maxx - minx) / (2.0 * h);
+  double ny = (maxy - miny) / (2.0 * rh);
+  /* Bound box probes, including points rejected by the boundary test. */
+  double budget = 64.0 * (double)(maxv - n);
+  if (!(nx >= 0.0 && ny >= 0.0 && nx < INT32_MAX / 4 && ny < INT32_MAX / 4 &&
+        (2.0 * nx + 5.0) * (2.0 * ny + 5.0) <= budget))
+    return 0;
+  long ni = (long)nx + 2, nj = (long)ny + 2;
   st->cand.n = 0;
-  for (long j = -nj; j <= nj; j++)
-    for (long i = -ni; i <= ni; i++) {
+  for (long j = -nj; j <= nj && st->cand.n / 2 < maxv - n; j++)
+    for (long i = -ni; i <= ni && st->cand.n / 2 < maxv - n; i++) {
       double q[2] = {cx + ((double)i + ((j & 1) ? 0.5 : 0.0)) * h, cy + (double)j * rh};
       if (q[0] < minx || q[0] > maxx || q[1] < miny || q[1] > maxy) continue;
       int far = 1;
       for (uint32_t k = 0; k < n && far; k++)
         far = seg_dist2(q, pf + 3 * k, pf + 3 * ((k + 1) % n)) >= 0.25 * h * h;
-      if (!far || st->cand.n / 2 + n >= maxv) continue;
+      if (!far) continue;
       if (!rv_push(&st->cand, q, 2)) return -1;
     }
   size_t nc = st->cand.n / 2;
@@ -604,6 +612,39 @@ int tobj_refine_scene_d(const tobj_scene_d *sc, const tobj_refine_options *opt,
     goto done;
   size_t nverts = npos / 3u;
 
+  double h = sqrt(target) * sqrt(4.0 / 1.7320508075688772);
+  size_t maxv = opt->max_vertices_per_face ? opt->max_vertices_per_face : 10000u;
+  if (opt->split_boundary) {
+    const double *positions = sc->attrib.vertices.ptr;
+    for (size_t s = 0; s < sc->num_shapes; s++) {
+      const tobj_mesh_d *m = &sc->shapes[s].mesh;
+      size_t off = 0;
+      for (size_t f = 0; f < m->num_faces; f++) {
+        uint32_t n = m->num_face_vertices[f];
+        const tobj_index *cs = m->indices + off;
+        off += n;
+        if (n < 3) continue;
+        size_t room = maxv > n ? maxv - n : 0;
+        int fits = 1;
+        for (uint32_t k = 0; k < n && fits; k++) {
+          int a = cs[k].vertex_index, b = cs[(k + 1) % n].vertex_index;
+          if (a < 0 || b < 0 || (size_t)a >= nverts || (size_t)b >= nverts) continue;
+          size_t extra = split_count(positions + 3u * (size_t)a,
+                                     positions + 3u * (size_t)b, h) - 1u;
+          if (extra > room) fits = 0;
+          else room -= extra;
+        }
+        if (fits) continue;
+        /* An over-budget face vetoes splits on its boundary for every incident face. */
+        for (uint32_t k = 0; k < n; k++) {
+          int a = cs[k].vertex_index, b = cs[(k + 1) % n].vertex_index;
+          if (a < 0 || b < 0 || (size_t)a >= nverts || (size_t)b >= nverts || a == b) continue;
+          if (edge_points(&st, (uint32_t)a, (uint32_t)b, 0) == SIZE_MAX) goto done;
+        }
+      }
+    }
+  }
+
   for (size_t s = 0; s < sc->num_shapes; s++) {
     const tobj_mesh_d *m = &sc->shapes[s].mesh;
     size_t off = 0;
@@ -629,18 +670,16 @@ int tobj_refine_scene_d(const tobj_scene_d *sc, const tobj_refine_options *opt,
         }
       }
       if (ok && opt->split_boundary) {
-        double h = sqrt(4.0 * target / 1.7320508075688772);
-        size_t maxv = opt->max_vertices_per_face ? opt->max_vertices_per_face : 10000u;
         st.ring2.n = 0;
         st.cs2.n = 0;
         for (uint32_t k = 0; k < n; k++) {
           const tobj_index *a = &cs[k], *b = &cs[(k + 1) % n];
           if (!rv_push(&st.ring2, p + 3 * k, 3) || !rv_push(&st.cs2, a, 1)) goto done;
-          size_t room = maxv > st.cs2.n + (n - k) ? maxv - st.cs2.n - (n - k) : 0;
-          uint32_t kk = split_count(p + 3 * k, p + 3 * ((k + 1) % n), h, room);
+          uint32_t kk = split_count(p + 3 * k, p + 3 * ((k + 1) % n), h);
           if (kk < 2 || a->vertex_index == b->vertex_index) continue;
           size_t e0 = edge_points(&st, (uint32_t)a->vertex_index, (uint32_t)b->vertex_index, kk);
           if (e0 == SIZE_MAX) goto done;
+          if (e0 == REFINE_EDGE_UNSPLIT) continue;
           int fwd = a->vertex_index < b->vertex_index;
           for (uint32_t i = 1; i < kk; i++) {
             size_t pi = e0 + (fwd ? i - 1u : kk - 1u - i);

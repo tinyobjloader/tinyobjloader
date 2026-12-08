@@ -35,7 +35,7 @@ ON by default). `examples/refine_obj` is a small command line tool, and
 | `objective` | `TOBJ_REFINE_EQUAL_AREA` (default) smooths each new vertex toward the area centroid of the triangles around it. `TOBJ_REFINE_SHAPE` smooths toward the mean of its neighbours (Laplacian). |
 | `split_boundary` | 1 (default): edges are cut into pieces close to the lattice spacing. 0: face boundaries are left as they are. |
 | `fallback_quality` | `TOBJ_TESS_QUALITY_*` used for faces that are not refined. |
-| `max_vertices_per_face` | Cap on the vertices of one face, including the corners (0 means 10000). Lattice points beyond the cap are dropped. |
+| `max_vertices_per_face` | Cap on the vertices of one face, including the corners (0 means 10000). Faces that exceed the boundary split budget veto those splits for every incident face. Interior lattice scans fall back when the bounding box would require more than 64 probes per remaining vertex slot. |
 
 ## Algorithm, per face
 
