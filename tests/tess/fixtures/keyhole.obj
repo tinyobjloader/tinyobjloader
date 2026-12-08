@@ -36,3 +36,22 @@ v 3 5 2
 v 5 10 2
 v 0 10 2
 f 21 22 23 24 25 26 27 28
+# island inside a hole: outer square, bridge to the hole (clockwise), bridge
+# from the hole to the island (counter-clockwise), and back. The island is
+# a separate solid joined by a zero-width bridge: 16 corners need 14
+# triangles but only 10 can have area (8 + 2), so the face is necessarily
+# degenerate; it must still come out as 14 in-range triangles.
+# tess: expect=degenerate check=count
+v 0 0 3
+v 20 0 3
+v 20 20 3
+v 0 20 3
+v 4 4 3
+v 4 16 3
+v 16 16 3
+v 16 4 3
+v 8 8 3
+v 12 8 3
+v 12 12 3
+v 8 12 3
+f 29 30 31 32 29 33 34 35 36 33 37 38 39 40 37 33
