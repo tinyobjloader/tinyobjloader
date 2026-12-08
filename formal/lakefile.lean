@@ -37,3 +37,7 @@ lean_exe «orientsign» where
 /-- Lean transcription of the C DP for `tools/dpdiff.sh`. -/
 lean_exe «dpdiff» where
   root := `DPDiff
+
+/-- Model of the C ear loop for `tools/walkdiff.sh`. -/
+lean_exe «walkdiff» where
+  root := `WalkDiff

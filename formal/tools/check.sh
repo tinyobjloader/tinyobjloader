@@ -16,6 +16,7 @@ python3 tools/c2flat.py --check
 # Exact orientation sign: tobj_orient_sign vs the Int oracle on Obj.TessEar.orient.
 sh tools/orientdiff.sh
 sh tools/dpdiff.sh 4000
+sh tools/walkdiff.sh 5000
 
 
 if grep -R -n -w -E 'sorry|admit' Obj --include='*.lean'; then
