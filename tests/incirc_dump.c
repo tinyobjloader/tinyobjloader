@@ -51,6 +51,13 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+  for (int e = -180; e <= 179; e += 359) {
+    double s = ldexp(1.0, e);
+    for (int k = -1; k <= 1; k++) {
+      double p[8] = {0, 0, s, 0, s, s, 0, e < 0 ? nudge(s, k + 1) : nudge(s, k)};
+      emit(p);
+    }
+  }
   for (int i = 0; i < 20000; i++) {
     double s = scale(), p[8];
     if (i % 2 == 0) { /* random */

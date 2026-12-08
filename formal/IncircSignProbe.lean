@@ -1,3 +1,7 @@
+import Obj.TessIncircle
+
+open Obj.TessEar
+
 /-
   Exact incircle sign of four points given as raw IEEE-754 binary64 bit
   patterns, for differential validation of `tobj_incircle_sign`
@@ -23,27 +27,14 @@ def scaled (b : Nat) : Int :=
 
 def signOf (v : Int) : Int := if v > 0 then 1 else if v < 0 then -1 else 0
 
-/-- Translated incircle determinant: positive iff `d` is inside the circle
-through counterclockwise `a, b, c`. -/
-def incircle (ax ay bx by_ cx cy dx dy : Int) : Int :=
-  let adx := ax - dx
-  let ady := ay - dy
-  let bdx := bx - dx
-  let bdy := by_ - dy
-  let cdx := cx - dx
-  let cdy := cy - dy
-  (adx * adx + ady * ady) * (bdx * cdy - cdx * bdy) +
-    (bdx * bdx + bdy * bdy) * (cdx * ady - adx * cdy) +
-    (cdx * cdx + cdy * cdy) * (adx * bdy - bdx * ady)
-
 partial def loop (h : IO.FS.Stream) (out : IO.FS.Stream) : IO Unit := do
   let line ← h.getLine
   if line.isEmpty then return
   let ws := (line.trimAscii.toString.splitOn " ").filter (· ≠ "")
   match ws.mapM hexVal with
   | some [ax, ay, bx, by_, cx, cy, dx, dy] =>
-      out.putStrLn (toString (signOf (incircle (scaled ax) (scaled ay) (scaled bx)
-        (scaled by_) (scaled cx) (scaled cy) (scaled dx) (scaled dy))))
+      out.putStrLn (toString (signOf (incircle ⟨scaled ax, scaled ay⟩ ⟨scaled bx, scaled by_⟩
+        ⟨scaled cx, scaled cy⟩ ⟨scaled dx, scaled dy⟩)))
   | _ => out.putStrLn "?"
   loop h out
 

@@ -259,3 +259,21 @@ Layers:
 
 Validation that complements the proofs (C/Lean/Fraction differential, mutation check, sanitizer runs) is
 described in `lib/tess/docs/PREDICATE_VALIDATION.md`, `lib/tess/tools/mutation_check.py` and `lib/tess/STATUS.md`.
+
+### Adaptive loader tessellation
+
+`Obj.TessBalance` models the balanced seed as alternating ear-removal passes.
+Each pass is proved equivalent to the stride loop over the active grid.
+Its kernel-checked invariants cover corner accounting, reduction to two
+survivors, the triangle count, input-order corner membership, and conservation of the closed
+shoelace sum. Strict winding follows when all ordered triples have that winding.
+Run `sh formal/tools/balancediff.sh` to compare the emitted order with both C
+precision variants at odd, even, and power-of-two boundary sizes in both windings.
+
+`Obj.TessFlip.lawson_score` identifies the exact incircle determinant with the
+decrease in the local lifted score. `lawson_decreases` proves strict decrease
+when the winding-adjusted determinant is positive. Binary64 filter bounds,
+the C flip cap, and the tilted or warped 3D angle criterion remain outside
+these theorems. The incircle and quality probes share the integer oracle.
+The quality probe checks directed edge incidences and connectedness before
+testing local Delaunay legality and QUAD matching.

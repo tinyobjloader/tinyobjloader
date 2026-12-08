@@ -1,3 +1,5 @@
+import Std.Data.HashMap
+import Std.Data.HashSet
 /-
   Exact checks of the C quality output for `tools/qualitydiff.sh`, on
   integer faces in z = 0 (where the C decides SHAPE flips by the exact
@@ -13,22 +15,11 @@
     `Obj.TessTreeMatch`, here rooted at the last triangle, not the C's
     first).
 -/
-import Obj.TessEar
+import Obj.TessIncircle
 
 open Obj.TessEar
 
 def sgn (v : Int) : Int := if v > 0 then 1 else if v < 0 then -1 else 0
-
-def incircle (a b c d : Pt) : Int :=
-  let adx := a.x - d.x
-  let ady := a.y - d.y
-  let bdx := b.x - d.x
-  let bdy := b.y - d.y
-  let cdx := c.x - d.x
-  let cdy := c.y - d.y
-  (adx * adx + ady * ady) * (bdx * cdy - cdx * bdy) +
-    (bdx * bdx + bdy * bdy) * (cdx * ady - adx * cdy) +
-    (cdx * cdx + cdy * cdy) * (adx * bdy - bdx * ady)
 
 def parseInt (s : String) : Option Int :=
   if s.startsWith "-" then (s.drop 1).toString.toNat?.map (fun v => -(v : Int))
@@ -109,6 +100,32 @@ def check (line : String) (quad : Bool) : String := Id.run do
   for k in [0:f.t.size] do
     let (a, b, c) := f.tri k
     if ws * sgn (orient (f.pt a) (f.pt b) (f.pt c)) <= 0 then return s!"orient {k}"
+  let mut edges : Std.HashMap (Nat × Nat) Nat := {}
+  for k in [0:f.t.size] do
+    for s in [0:3] do
+      let a := f.v k s
+      let b := f.v k (s + 1)
+      if a >= n || b >= n || a == b then return "index"
+      if edges.contains (a, b) then return "duplicate directed edge"
+      edges := edges.insert (a, b) k
+  for a in [0:n] do
+    if !edges.contains (a, (a + 1) % n) then return "missing boundary"
+  for ((a, b), _) in edges.toList do
+    if b == (a + 1) % n then
+      if edges.contains (b, a) then return "doubled boundary"
+    else if !edges.contains (b, a) then return "unpaired interior edge"
+  let mut seen : Std.HashSet Nat := {}
+  let mut queue := #[0]
+  seen := seen.insert 0
+  for _ in [0:f.t.size] do
+    let some k := queue.back? | break
+    queue := queue.pop
+    for s in [0:3] do
+      if let some other := edges[(f.v k (s + 1), f.v k s)]? then
+        if !seen.contains other then
+          seen := seen.insert other
+          queue := queue.push other
+  if seen.size != f.t.size then return "disconnected dual"
   -- locally Delaunay
   for k in [0:f.t.size] do
     for s in [0:3] do

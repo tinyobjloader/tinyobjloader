@@ -18,7 +18,7 @@
     steps, so the exact AREA pass terminates. (The C compares in floating
     point with a relative margin and also caps the flip count.)
 -/
-import Obj.TessEar
+import Obj.TessIncircle
 
 namespace Obj.TessFlip
 
@@ -29,6 +29,24 @@ abbrev Tri := Pt × Pt × Pt
 theorem flip_area (A B x y : Pt) :
     triArea (A, B, x) + triArea (B, A, y) = triArea (A, y, x) + triArea (y, B, x) := by
   simp only [triArea, orient]; grind
+
+def lift (p : Pt) : Int := p.x * p.x + p.y * p.y
+
+def liftedScore (a b c : Pt) : Int := orient a b c * (lift a + lift b + lift c)
+
+theorem lawson_score (a b x y : Pt) :
+    liftedScore a b x + liftedScore b a y -
+      (liftedScore a y x + liftedScore y b x) = incircle a b x y := by
+  simp only [liftedScore, lift, orient, incircle]
+  grind
+
+theorem lawson_decreases (a b x y : Pt) (ws : Int)
+    (h : 0 < ws * incircle a b x y) :
+    ws * (liftedScore a y x + liftedScore y b x) <
+      ws * (liftedScore a b x + liftedScore b a y) := by
+  rw [← lawson_score] at h
+  rw [Int.mul_sub] at h
+  omega
 
 /-- Sum of `f` after `set`: the old entry is replaced by the new one. -/
 theorem sum_set (f : Tri → Int) :

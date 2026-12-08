@@ -24,5 +24,16 @@ for q in shape quad; do
     exit 1
   fi
 done
+for q in shape quad; do
+  printf '%s\n' \
+    '4 0 0 1 0 1 1 0 1 | 0 | 0 1 2;0 1 2 | 0 0' \
+    '4 0 0 1 0 1 1 0 1 | 0 | 0 1 2;4 2 3 | 0 0' \
+    '4 0 0 1 0 1 1 0 1 | 0 | 0 1 2;0 1 3 | 0 0' \
+    | "$here/.lake/build/bin/qualitycheck" "$q" >"$tmp/bad"
+  if grep -q '^ok$' "$tmp/bad"; then
+    echo "qualitydiff: accepted invalid $q geometry" >&2
+    exit 1
+  fi
+done
 n=$(wc -l <"$tmp/in")
 echo "qualitydiff: $n faces, SHAPE Delaunay and QUAD maximum matching hold"

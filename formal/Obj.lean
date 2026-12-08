@@ -26,6 +26,7 @@ import Obj.TessDPExec
 import Obj.TessWalk
 import Obj.TessGeom
 import Obj.TessFlip
+import Obj.TessBalance
 import Obj.TessTreeMatch
 import Obj.C.Proofs.ObjTessEmit
 import Obj.C.Proofs.ObjTessFan
