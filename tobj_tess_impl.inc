@@ -458,14 +458,15 @@ static int TOBJ_TESS_T(tobj_tess_face_poly)(TOBJ_TESS_REAL *ring, uint32_t n,
                                             uint32_t *out, size_t k,
                                             void *scratch, size_t scratch_size,
                                             uint32_t *ftri, uint32_t *out_ntri,
-                                            uint8_t *out_status, size_t f) {
+                                            uint8_t *out_status, size_t f,
+                                            uint32_t flags) {
   TOBJ_TESS_T(tobj_tess_desc) desc;
   desc.points = ring;
   desc.n = n;
   /* Never read (flags has no NORMAL_GIVEN); a valid non-null pointer keeps
    * the verified polygon-core precondition uniform. */
   desc.normal = ring;
-  desc.flags = 0u;
+  desc.flags = flags & ~(uint32_t)TOBJ_TESS_FLAG_NORMAL_GIVEN;
   desc.out_indices = ftri; /* per-face buffer; copied to out[k..] below */
   desc.out_cap = 3u * (n - 2u);
   desc.scratch = scratch;
@@ -489,12 +490,12 @@ static int TOBJ_TESS_T(tobj_tess_face_poly)(TOBJ_TESS_REAL *ring, uint32_t n,
 }
 
 /* Batch face triangulation over caller buffers; see tobj_tess_pub.inc. */
-int TOBJ_TESS_T(tobj_tess_faces)(
+int TOBJ_TESS_T(tobj_tess_faces_flags)(
     const TOBJ_TESS_REAL *points, size_t npts, const int *corner_v,
     size_t cstride, const uint32_t *arity, const uint8_t *posok, size_t nf,
     TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
     uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
-    uint8_t *out_status, size_t *out_count) {
+    uint8_t *out_status, size_t *out_count, uint32_t flags) {
   size_t k = 0; /* uint32 units written to out */
   size_t c = 0; /* first corner of the current face */
   for (size_t f = 0; f < nf; f = f + 1) {
@@ -519,7 +520,7 @@ int TOBJ_TESS_T(tobj_tess_faces)(
       if (g != 0) return -1;
       int r;
       r = TOBJ_TESS_T(tobj_tess_face_poly)(ring, n, out, k, scratch, scratch_size,
-                                          ftri, out_ntri, out_status, f);
+                                          ftri, out_ntri, out_status, f, flags);
       if (r != 0) return -1;
     }
     k = k + 3u * (size_t)out_ntri[f];
@@ -527,4 +528,16 @@ int TOBJ_TESS_T(tobj_tess_faces)(
   }
   *out_count = k;
   return 0;
+}
+
+int TOBJ_TESS_T(tobj_tess_faces)(
+    const TOBJ_TESS_REAL *points, size_t npts, const int *corner_v,
+    size_t cstride, const uint32_t *arity, const uint8_t *posok, size_t nf,
+    TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
+    uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
+    uint8_t *out_status, size_t *out_count) {
+  return TOBJ_TESS_T(tobj_tess_faces_flags)(points, npts, corner_v, cstride, arity,
+                                            posok, nf, ring, ring_cap, scratch,
+                                            scratch_size, ftri, out, out_cap,
+                                            out_ntri, out_status, out_count, 0u);
 }

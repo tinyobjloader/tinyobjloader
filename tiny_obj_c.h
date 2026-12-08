@@ -202,6 +202,13 @@ typedef struct tobj_load_config {
 
   tobj_material_resolver mtl_resolver;
   void *mtl_resolver_user_data;
+
+  /* TOBJ_TESS_FLAG_* (tobj_tess.h) for faces with more than three corners,
+   * when triangulate is set; default 0 (adaptive: exact quad split, optimal
+   * DP for small faces, exact ear clipping). TOBJ_TESS_FLAG_NO_DP skips the
+   * DP; FORCE_FAN / ASSUME_CONVEX emit a fan from corner 0 (FORCE_FAN marks
+   * the face degenerate). NORMAL_GIVEN is ignored. */
+  uint32_t tess_flags;
 } tobj_load_config;
 
 TOBJ_API tobj_load_config tobj_default_config(void);

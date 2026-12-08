@@ -54,3 +54,12 @@ int TOBJ_TESS_T(tobj_tess_faces)(
     TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
     uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
     uint8_t *out_status, size_t *out_count);
+
+/* tobj_tess_faces with TOBJ_TESS_FLAG_* applied to every face with n > 3
+ * (NORMAL_GIVEN is ignored: the batch has no per-face normals). */
+int TOBJ_TESS_T(tobj_tess_faces_flags)(
+    const TOBJ_TESS_REAL *points, size_t npts, const int *corner_v,
+    size_t cstride, const uint32_t *arity, const uint8_t *posok, size_t nf,
+    TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
+    uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
+    uint8_t *out_status, size_t *out_count, uint32_t flags);

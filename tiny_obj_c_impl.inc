@@ -21,6 +21,7 @@ typedef struct TOBJ_T(tobj_builder) {
   size_t line; /* 1-based current line for diagnostics */
 
   bool triangulate;
+  uint32_t tess_flags;
 
   /* attrib temp vectors (reals / structs) */
   tobj_vec av;   /* vertices xyz */
@@ -356,6 +357,7 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
     desc.out_cap = ntri * 3u;
     desc.scratch = b->tscratch.data;
     desc.scratch_size = need_scratch;
+    desc.flags = b->tess_flags & ~(uint32_t)TOBJ_TESS_FLAG_NORMAL_GIVEN;
     tobj_tess_result res;
     TOBJ_T(tobj_tess_polygon)(&desc, &res);
     ntri = res.num_triangles;
@@ -1904,10 +1906,11 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
         if (!ring || !ts || !ftri || !tri || !ntri || !fstat || !f_toff) goto fail_alloc;
         tobj_memset(ring, 0, 3 * ma * sizeof(TOBJ_REAL)); /* ring cells start finite */
         size_t used = 0;
-        if (TOBJ_T(tobj_tess_faces)((const TOBJ_REAL *)b->av.data, b->av.count / 3,
-                                    &fc[0].vertex_index, sizeof(tobj_index) / sizeof(int),
-                                    f_arity, f_posok, nf, ring, 3 * ma, ts, tss, ftri,
-                                    tri, tri_cap, ntri, fstat, &used) != 0) {
+        if (TOBJ_T(tobj_tess_faces_flags)((const TOBJ_REAL *)b->av.data, b->av.count / 3,
+                                          &fc[0].vertex_index, sizeof(tobj_index) / sizeof(int),
+                                          f_arity, f_posok, nf, ring, 3 * ma, ts, tss, ftri,
+                                          tri, tri_cap, ntri, fstat, &used,
+                                          b->tess_flags) != 0) {
           TOBJ_T(b_fail)(b, TOBJ_ERR_INVALID_ARG);
           goto done;
         }
@@ -2158,6 +2161,7 @@ static tobj_result TOBJ_T(load_obj_mem)(
   b.caps = tobj_resolve_caps(cfg);
   b.err = TOBJ_OK;
   b.triangulate = cfg->triangulate;
+  b.tess_flags = cfg->tess_flags;
   b.cur_material = -1;
   b.cur_smooth = 0;
   b.cur_name = NULL;

@@ -5,6 +5,7 @@
  */
 #include "acutest.h"
 #include "tiny_obj_c.h"
+#include "tobj_tess.h"
 
 #include <string.h>
 
@@ -194,6 +195,47 @@ static void test_quad_triangulation(void) {
   TEST_CHECK(sc.shapes[0].mesh.num_faces == 2);   /* 2 triangles */
   TEST_CHECK(sc.shapes[0].mesh.num_indices == 6); /* 6 indices */
   tobj_scene_free_f(&sc);
+}
+
+/* tess_flags reaches the tessellator: FORCE_FAN gives the fan from each
+ * face's first corner, the default (DP for these small faces) does not,
+ * and NO_DP keeps the triangle count. */
+static void test_tess_flags(void) {
+  static const uint32_t modes[3] = {0u, TOBJ_TESS_FLAG_NO_DP,
+                                    TOBJ_TESS_FLAG_FORCE_FAN};
+  size_t counts[3];
+  int fan[3];
+  for (int m = 0; m < 3; m++) {
+    tobj_load_config cfg = tobj_default_config();
+    cfg.tess_flags = modes[m];
+    tobj_scene_d sc;
+    TEST_CHECK(tobj_load_obj_from_file_d(&sc, "tess/fixtures/dp_small.obj", &cfg,
+                                         NULL) == TOBJ_OK);
+    const tobj_mesh_d *mesh = &sc.shapes[0].mesh;
+    counts[m] = mesh->num_indices;
+    /* every face of dp_small.obj has its own vertices, numbered in order,
+       so face f's corners start at its first triangle's first index */
+    fan[m] = 1;
+    size_t t = 0;
+    while (t < mesh->num_faces) {
+      int c0 = mesh->indices[3 * t].vertex_index;
+      size_t k = 0;
+      while (t + k < mesh->num_faces &&
+             mesh->indices[3 * (t + k)].vertex_index == c0 &&
+             mesh->indices[3 * (t + k) + 1].vertex_index == c0 + (int)k + 1 &&
+             mesh->indices[3 * (t + k) + 2].vertex_index == c0 + (int)k + 2)
+        k++;
+      if (k == 0) {
+        fan[m] = 0;
+        break;
+      }
+      t += k;
+    }
+    tobj_scene_free_d(&sc);
+  }
+  TEST_CHECK(counts[0] == counts[1] && counts[0] == counts[2]);
+  TEST_CHECK_(fan[2], "FORCE_FAN output is a fan per face");
+  TEST_CHECK_(!fan[0], "default output is not all fans");
 }
 
 static void test_no_triangulation(void) {
@@ -500,6 +542,7 @@ TEST_LIST = {
     {"core_load_flat_both_precisions", test_core_load_flat_both_precisions},
     {"quad_triangulation", test_quad_triangulation},
     {"no_triangulation", test_no_triangulation},
+    {"tess_flags", test_tess_flags},
     {"negative_relative_index", test_negative_relative_index},
     {"bom_and_crlf", test_bom_and_crlf},
     {"vertex_colors", test_vertex_colors},
