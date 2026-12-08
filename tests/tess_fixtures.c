@@ -122,52 +122,91 @@ typedef struct {
   uint32_t a, b;
 } edge;
 
-/* Proper crossings among triangle edges, through a uniform grid over the
- * edges' boxes (each edge is filed in every cell its box overlaps). */
+/* Cells of a G x G grid crossed by segment a-b: per column, the rows
+ * between the segment's y at the column's two x edges, widened by one row
+ * on each side (a conservative filter; the crossing test itself is exact).
+ * Calls visit(cell) for each; returns the number of cells. */
+typedef struct {
+  double x0, y0, sx, sy;
+  uint32_t G;
+} grid;
+
+static uint32_t clampc(double v, uint32_t G) {
+  if (!(v > 0.0)) return 0;
+  if (v >= (double)G) return G - 1;
+  return (uint32_t)v;
+}
+
+static uint32_t seg_cells(const grid *g, const double *a, const double *b,
+                          uint32_t *cells) {
+  double ax = (a[0] - g->x0) * g->sx, ay = (a[1] - g->y0) * g->sy;
+  double bx = (b[0] - g->x0) * g->sx, by = (b[1] - g->y0) * g->sy;
+  if (ax > bx) {
+    double t = ax; ax = bx; bx = t;
+    t = ay; ay = by; by = t;
+  }
+  uint32_t c0 = clampc(ax, g->G), c1 = clampc(bx, g->G), m = 0;
+  for (uint32_t c = c0; c <= c1; c++) {
+    double xl = c == c0 ? ax : (double)c, xr = c == c1 ? bx : (double)(c + 1);
+    double yl = ay, yr = by;
+    if (bx > ax) {
+      yl = ay + (by - ay) * ((xl - ax) / (bx - ax));
+      yr = ay + (by - ay) * ((xr - ax) / (bx - ax));
+    }
+    double lo = yl < yr ? yl : yr, hi = yl < yr ? yr : yl;
+    uint32_t r0 = clampc(lo - 1.0, g->G), r1 = clampc(hi + 1.0, g->G);
+    for (uint32_t r = r0; r <= r1; r++) {
+      if (cells) cells[m] = r * g->G + c;
+      m++;
+    }
+  }
+  return m;
+}
+
+/* Proper crossings among the distinct triangle edges, through a uniform grid
+ * in which each edge is filed in the cells along its path. */
 static void check_crossings(const double *p2, const uint32_t *t, uint32_t T,
                             uint32_t n) {
   uint32_t E = 3u * T;
   edge *es = malloc(E * sizeof *es);
   for (uint32_t i = 0; i < T; i++)
     for (int j = 0; j < 3; j++) {
-      es[3 * i + j].a = t[3 * i + j];
-      es[3 * i + j].b = t[3 * i + (j + 1) % 3];
+      uint32_t a = t[3 * i + j], b = t[3 * i + (j + 1) % 3];
+      es[3 * i + j].a = a < b ? a : b;
+      es[3 * i + j].b = a < b ? b : a;
     }
-  double x0 = p2[0], x1 = x0, y0 = p2[1], y1 = y0;
+  grid g;
+  double x1 = p2[0], y1 = p2[1];
+  g.x0 = p2[0];
+  g.y0 = p2[1];
   for (uint32_t i = 1; i < n; i++) {
-    if (p2[2 * i] < x0) x0 = p2[2 * i];
+    if (p2[2 * i] < g.x0) g.x0 = p2[2 * i];
     if (p2[2 * i] > x1) x1 = p2[2 * i];
-    if (p2[2 * i + 1] < y0) y0 = p2[2 * i + 1];
+    if (p2[2 * i + 1] < g.y0) g.y0 = p2[2 * i + 1];
     if (p2[2 * i + 1] > y1) y1 = p2[2 * i + 1];
   }
-  uint32_t G = 1;
-  while (G * G < n && G < 256) G *= 2;
-  double sx = (x1 - x0) > 0 ? G / (x1 - x0) : 0, sy = (y1 - y0) > 0 ? G / (y1 - y0) : 0;
-  uint32_t *cnt = calloc((size_t)G * G + 1, sizeof *cnt);
-  uint32_t (*box)[4] = malloc(E * sizeof *box);
+  g.G = 1;
+  while (g.G * g.G < n && g.G < 512) g.G *= 2;
+  g.sx = (x1 - g.x0) > 0 ? g.G / (x1 - g.x0) : 0;
+  g.sy = (y1 - g.y0) > 0 ? g.G / (y1 - g.y0) : 0;
+  uint32_t GG = g.G * g.G;
+  uint32_t *cnt = calloc((size_t)GG + 1, sizeof *cnt);
+  uint32_t *tmp = malloc((size_t)(3u * g.G + 8u) * g.G * sizeof *tmp);
+  size_t total = 0;
   for (uint32_t i = 0; i < E; i++) {
-    const double *a = p2 + 2 * es[i].a, *b = p2 + 2 * es[i].b;
-    double ex0 = a[0] < b[0] ? a[0] : b[0], ex1 = a[0] < b[0] ? b[0] : a[0];
-    double ey0 = a[1] < b[1] ? a[1] : b[1], ey1 = a[1] < b[1] ? b[1] : a[1];
-    uint32_t c0 = (uint32_t)((ex0 - x0) * sx), c1 = (uint32_t)((ex1 - x0) * sx);
-    uint32_t r0 = (uint32_t)((ey0 - y0) * sy), r1 = (uint32_t)((ey1 - y0) * sy);
-    if (c1 >= G) c1 = G - 1;
-    if (r1 >= G) r1 = G - 1;
-    if (c0 > c1) c0 = c1;
-    if (r0 > r1) r0 = r1;
-    box[i][0] = c0, box[i][1] = c1, box[i][2] = r0, box[i][3] = r1;
-    for (uint32_t r = r0; r <= r1; r++)
-      for (uint32_t c = c0; c <= c1; c++) cnt[r * G + c + 1]++;
+    uint32_t m = seg_cells(&g, p2 + 2 * es[i].a, p2 + 2 * es[i].b, tmp);
+    for (uint32_t k = 0; k < m; k++) cnt[tmp[k] + 1]++;
+    total += m;
   }
-  for (uint32_t i = 0; i < G * G; i++) cnt[i + 1] += cnt[i];
-  uint32_t *cell = malloc((cnt[G * G] + 1) * sizeof *cell);
-  uint32_t *fill = calloc((size_t)G * G, sizeof *fill);
-  for (uint32_t i = 0; i < E; i++)
-    for (uint32_t r = box[i][2]; r <= box[i][3]; r++)
-      for (uint32_t c = box[i][0]; c <= box[i][1]; c++)
-        cell[cnt[r * G + c] + fill[r * G + c]++] = i;
+  for (uint32_t i = 0; i < GG; i++) cnt[i + 1] += cnt[i];
+  uint32_t *cell = malloc((total + 1) * sizeof *cell);
+  uint32_t *fill = calloc((size_t)GG, sizeof *fill);
+  for (uint32_t i = 0; i < E; i++) {
+    uint32_t m = seg_cells(&g, p2 + 2 * es[i].a, p2 + 2 * es[i].b, tmp);
+    for (uint32_t k = 0; k < m; k++) cell[cnt[tmp[k]] + fill[tmp[k]]++] = i;
+  }
   uint32_t found = 0;
-  for (uint32_t k = 0; k < G * G && !found; k++)
+  for (uint32_t k = 0; k < GG && !found; k++)
     for (uint32_t u = cnt[k]; u < cnt[k + 1] && !found; u++)
       for (uint32_t v = u + 1; v < cnt[k + 1]; v++) {
         edge e1 = es[cell[u]], e2 = es[cell[v]];
@@ -182,7 +221,7 @@ static void check_crossings(const double *p2, const uint32_t *t, uint32_t T,
       }
   free(fill);
   free(cell);
-  free(box);
+  free(tmp);
   free(cnt);
   free(es);
 }
