@@ -377,6 +377,15 @@ static int tobj_incircle_sign(const double *a, const double *b,
   return (e[m - 1] > 0.0) - (e[m - 1] < 0.0);
 }
 
+int tobj_tess_orient2d(const double *a, const double *b, const double *c) {
+  return tobj_orient_sign(a, b, c);
+}
+
+int tobj_tess_incircle2d(const double *a, const double *b, const double *c,
+                         const double *d) {
+  return tobj_incircle_sign(a, b, c, d);
+}
+
 static void tobj_tess_key_sift(uint32_t *idx, const uint64_t *key, uint32_t r,
                                uint32_t len) {
   for (;;) {

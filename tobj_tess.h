@@ -110,6 +110,15 @@ size_t tobj_tess_scratch_size_dp(uint32_t n);
  * flip pass's adjacency (about 21 * 3 * n bytes). Monotone in n. */
 size_t tobj_tess_scratch_size_quality(uint32_t n);
 
+/* Exact signs on 2D points (x, y), as used inside the tessellator.
+ * orient2d: > 0 iff a, b, c turn counterclockwise; exact for coordinate
+ * magnitudes in [2^-400, 2^400] or zero. incircle2d: > 0 iff d lies
+ * strictly inside the circle through counterclockwise a, b, c; exact for
+ * magnitudes in [2^-180, 2^180] or zero. */
+int tobj_tess_orient2d(const double *a, const double *b, const double *c);
+int tobj_tess_incircle2d(const double *a, const double *b, const double *c,
+                         const double *d);
+
 typedef struct tobj_tess_result {
   uint32_t *indices;      /* == desc->out_indices, or an allocated block */
   uint32_t num_triangles; /* n-2 on success */
