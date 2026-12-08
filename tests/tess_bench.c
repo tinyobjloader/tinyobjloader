@@ -5,7 +5,7 @@
  *
  * Shapes (the first three follow the sets of PR #423): regular n-gons,
  * random convex polygons, two-radius stars (n = 2 * points), a wavy
- * outline and a comb. Columns, in microseconds per face:
+ * outline, a comb and a square spiral. Columns, in microseconds per face:
  *   auto    default flags, full scratch (DP for n <= 16, z-order search)
  *   ear     TOBJ_TESS_FLAG_NO_DP, full scratch (ear clipping, z-order)
  *   ear-lin TOBJ_TESS_FLAG_NO_DP, plain scratch (linear ear search)
@@ -86,6 +86,32 @@ static uint32_t shape_comb(double *p, uint32_t n) {
   return m;
 }
 
+/* Square spiral band of width 2 with `turns` turns (deep nesting). The
+ * corner count follows from turns: 2 * (4 * turns + 1). */
+static uint32_t shape_spiral(double *p, uint32_t n) {
+  uint32_t turns = n / 8u;
+  if (turns < 1) turns = 1;
+  static const int dx[4] = {1, 0, -1, 0}, dy[4] = {0, 1, 0, -1};
+  uint32_t c = 4u * turns + 1u, m = 0;
+  double x = 0, y = 0, len = 4;
+  for (uint32_t s = 0; s < c; s++) {
+    put(p, m++, x, y);
+    x += dx[s & 3] * len;
+    y += dy[s & 3] * len;
+    len += 4;
+  }
+  for (uint32_t i = c; i-- > 0;) {
+    uint32_t s = i == 0 ? 0 : i - 1, s2 = i == c - 1 ? i - 1 : i;
+    double ox = dy[s & 3] + dy[s2 & 3], oy = -dx[s & 3] - dx[s2 & 3];
+    if (ox == 0 && oy == 0) {
+      ox = dy[s & 3] * 2;
+      oy = -dx[s & 3] * 2;
+    }
+    put(p, m++, p[3 * i] + ox, p[3 * i + 1] + oy);
+  }
+  return m;
+}
+
 static double now(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -153,5 +179,6 @@ int main(void) {
   table("star (two radii)", shape_star, small, 9);
   table("wavy outline", shape_wavy, big, 5);
   table("comb", shape_comb, big, 5);
+  table("square spiral", shape_spiral, big, 4);
   return 0;
 }
