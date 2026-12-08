@@ -465,7 +465,8 @@ static void TOBJ_TESS_T(tobj_tess_improve)(const TOBJ_TESS_REAL *pts,
         sp++;
       }
     }
-  }  if (quality == TOBJ_TESS_QUALITY_QUAD)
+  }
+  if (quality == TOBJ_TESS_QUALITY_QUAD)
     TOBJ_TESS_T(tobj_tess_pair)(pts, w, n, out, ws, nb, stk, idx, mark, key,
                                 out_pair);
 }
@@ -485,8 +486,8 @@ static int TOBJ_TESS_T(tobj_tess_try_dp)(const TOBJ_TESS_REAL *pts,
     return 0;
   if (n < 5u || n > TOBJ_TESS_DP_MAX || w->dpq == NULL) return 0;
   int ws = tobj_tess_winding(w, n);
-  if (n > TOBJ_TESS_DP_CONVEX_MAX && quality != TOBJ_TESS_QUALITY_SHAPE &&
-      quality != TOBJ_TESS_QUALITY_AREA && quality != TOBJ_TESS_QUALITY_QUAD) {
+  if (quality == TOBJ_TESS_QUALITY_SHAPE || quality == TOBJ_TESS_QUALITY_QUAD ||
+      (n > TOBJ_TESS_DP_CONVEX_MAX && quality != TOBJ_TESS_QUALITY_AREA)) {
     uint32_t convex = 0;
     for (uint32_t i = 0; i < n; i++)
       if (ws * tobj_orient_sign(tobj_tess_pt(w, (i + n - 1u) % n),

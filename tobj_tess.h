@@ -44,9 +44,10 @@ enum {
  * diagonals changes: the output still has n-2 triangles over the face's
  * own corners. DEFAULT is the plain exact triangulation. The others need
  * scratch of at least tobj_tess_scratch_size_quality(n) (silently DEFAULT
- * otherwise), use the DP on every face of 5..TOBJ_TESS_DP_MAX corners, then
- * improve any face by diagonal flips that keep every triangle strictly
- * convex (exact orientation):
+ * otherwise), use the DP on every face of 5..TOBJ_TESS_DP_MAX corners
+ * (SHAPE and QUAD skip it on strictly convex faces, where the flips alone
+ * reach the Delaunay result), then improve any face by diagonal flips that
+ * keep every triangle strictly convex (exact orientation):
  *   SHAPE  near-equilateral: Delaunay flips. Faces lying in an axis plane
  *          use the exact incircle test (max-min-angle triangulation); other
  *          faces the 3D criterion (opposite angles summing past 180 deg).
