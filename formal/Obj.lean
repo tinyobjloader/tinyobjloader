@@ -24,6 +24,7 @@ import Obj.TessQuad
 import Obj.TessZOrder
 import Obj.TessDPExec
 import Obj.TessWalk
+import Obj.TessGeom
 import Obj.C.Proofs.ObjTessEmit
 import Obj.C.Proofs.ObjTessFan
 import Obj.C.Proofs.ObjMemcpy
