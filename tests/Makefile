@@ -1,6 +1,7 @@
 .PHONY: clean check check_default check_features check_nofastfloat all \
         obj-fuzz llvm-fuzz \
-        check_c check_c_default check_c_window check_c_features check_tess check_c_freestanding
+        check_c check_c_default check_c_window check_c_features check_tess check_c_freestanding \
+        check_tess_fixtures check_tess_gen
 
 CXX ?= clang++
 CXXFLAGS ?= -g -O1
@@ -72,6 +73,14 @@ tess_tester: tess_tester.c ../tobj_tess.c ../tobj_tess.h ../tobj_tess_pub.inc \
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -I.. -o tess_tester tess_tester.c \
 		../tobj_tess.c -lm
 
+# Tessellation regression fixtures (tess/fixtures/*.obj; see tess_fixtures.c).
+# tess_fixtures.c includes ../tobj_tess.c itself, so only the loader is linked.
+TESS_FIXTURES = $(sort $(wildcard tess/fixtures/*.obj)) \
+                ../models/issue-295-trianguation-failure.obj
+tess_fixtures: tess_fixtures.c ../tiny_obj_c.c ../tobj_tess.c $(C_DEPS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DTOBJ_ENABLE_FILE_IO -I.. -o tess_fixtures \
+		tess_fixtures.c ../tiny_obj_c.c -lm
+
 # Freestanding compile/link check: no libc, caller-supplied allocator.
 tester_c_freestanding: tester_c_freestanding.c $(C_SRCS) $(C_DEPS)
 	$(CC) $(CFLAGS) -std=c11 -Wall -Wextra -ffreestanding -DTOBJ_NO_LIBC \
@@ -85,7 +94,7 @@ llvm-fuzz:
 
 # Run all configurations so CI covers the default, feature-enabled, and
 # fast_float-disabled code paths.
-check: check_default check_features check_nofastfloat check_c check_phys
+check: check_default check_features check_nofastfloat check_c check_phys check_refine
 
 check_default: tester
 	./tester
@@ -97,7 +106,8 @@ check_nofastfloat: tester_nofastfloat
 	./tester_nofastfloat
 
 # Pure C11 test suite.
-check_c: check_c_default check_c_window check_c_features check_c_cr check_tess check_c_freestanding
+check_c: check_c_default check_c_window check_c_features check_c_cr check_tess check_c_freestanding \
+         check_tess_fixtures
 
 check_c_default: tester_c
 	./tester_c
@@ -116,6 +126,16 @@ check_tess: tess_tester
 
 check_c_freestanding: tester_c_freestanding
 	./tester_c_freestanding
+
+check_tess_fixtures: tess_fixtures
+	./tess_fixtures $(TESS_FIXTURES)
+	./tess_fixtures --quality=shape $(TESS_FIXTURES)
+	./tess_fixtures --quality=area $(TESS_FIXTURES)
+	./tess_fixtures --quality=quad $(TESS_FIXTURES)
+
+# Generated fixtures and fuzzer seeds are current (needs python3; not in check).
+check_tess_gen:
+	python3 tess/gen_fixtures.py --check
 
 # MaterialX-in-MTL (tobj_mtlx): loader integration on the spec fixtures.
 check_mtlx: ../tobj_mtlx.c ../tobj_mtlx.h mtlx_loader_test.c mtlx_loader_test_cxx.cc mtlx_roundtrip.c
@@ -159,7 +179,8 @@ check_skel: ../tobj_skel.c ../tobj_skel.h skel_test.c skel_test_cxx.cc skel_roun
 
 clean:
 	rm -rf tester tester_features tester_nofastfloat tester_c_window \
-	       tester_c tester_c_features tess_tester tester_c_freestanding
+	       tester_c tester_c_features tess_tester tester_c_freestanding \
+	       tess_fixtures
 	$(MAKE) -C obj-fuzz clean
 	$(MAKE) -C llvm-fuzz clean
 
@@ -171,6 +192,15 @@ check_phys:
 	"$$tmp/phys_test"
 
 .PHONY: check_phys_import
+# Face refinement sidecar (tobj_refine): interior lattice points, shared
+# boundary splits, watertightness, attribute interpolation, random faces.
+refine_tester: refine_tester.c ../tobj_refine.c ../tobj_refine.h ../tiny_obj_c.c ../tobj_tess.c
+	$(CC) -std=c11 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+	  -o refine_tester refine_tester.c ../tiny_obj_c.c ../tobj_tess.c ../tobj_refine.c -lm
+
+check_refine: refine_tester
+	./refine_tester
+
 check_phys_import:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	$(CC) -std=c11 -O2 -o "$$tmp/phys_test" \

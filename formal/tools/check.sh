@@ -13,8 +13,14 @@ systemd-run --user --scope \
 
 python3 tools/c2flat.py --check
 
-# GAP 7: differential check of the hand-written ear-loop epsScaleFunc vs C.
-sh tools/epsdiff.sh
+# Exact orientation sign: tobj_orient_sign vs the Int oracle on Obj.TessEar.orient.
+sh tools/orientdiff.sh
+sh tools/dpdiff.sh 4000
+sh tools/walkdiff.sh 5000
+sh tools/incircdiff.sh
+sh tools/qualitydiff.sh 1500
+sh tools/balancediff.sh
+
 
 if grep -R -n -w -E 'sorry|admit' Obj --include='*.lean'; then
   echo "forbidden placeholder found" >&2

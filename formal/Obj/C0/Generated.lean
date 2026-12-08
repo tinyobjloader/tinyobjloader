@@ -359,11 +359,6 @@ def tobj_tess_coordmax : Func where
     ]
   ]
 
-def shape_orient2d_unfused : String := "sub(mul(sub(b0,a0),sub(c1,a1)),mul(sub(b1,a1),sub(c0,a0)))"
-def shape_area_unfused : String := "add(a,sub(mul(*idx(p,i),*(idx(p,mod(add(i,1),n))+8)),mul(*idx(p,mod(add(i,1),n)),*(idx(p,i)+8))))"
-def shape_orient2d_fused : String := "fma(sub(b0,a0),sub(c1,a1),neg(mul(sub(b1,a1),sub(c0,a0))))"
-def shape_area_fused : String := "add(a,fma(*idx(p,i),*(idx(p,mod(add(i,1),n))+8),neg(mul(*idx(p,mod(add(i,1),n)),*(idx(p,i)+8)))))"
-
 def prog : Prog := #[tobj_tess_result_init_f, tobj_tess_result_init_d, tobj_size_to_int, tobj_strlen, tobj_tess_align, tobj_tess_scratch_size, tobj_tess_pt, tobj_tess_work_bind, tobj_tess_emit, tobj_dabs, tobj_is_finite, tobj_tess_finite_scan, tobj_tess_coordmax]
 
 end Obj.C0.Gen

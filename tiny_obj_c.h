@@ -202,6 +202,20 @@ typedef struct tobj_load_config {
 
   tobj_material_resolver mtl_resolver;
   void *mtl_resolver_user_data;
+
+  /* TOBJ_TESS_FLAG_* (tobj_tess.h) for faces with more than three corners,
+   * when triangulate is set; default 0 (adaptive: exact quad split, optimal
+   * DP for small faces, exact ear clipping). TOBJ_TESS_FLAG_NO_DP skips the
+   * DP; FORCE_FAN / ASSUME_CONVEX emit a fan from corner 0 (FORCE_FAN marks
+   * the face degenerate). NORMAL_GIVEN is ignored. */
+  uint32_t tess_flags;
+
+  /* TOBJ_TESS_QUALITY_* (tobj_tess.h) for the same faces; default 0 keeps
+   * the output above. SHAPE: near-equilateral (Delaunay flips); AREA: equal
+   * areas; QUAD: SHAPE, with triangles paired into convex quads and flagged
+   * in tobj_mesh.face_quad_pair. Uses about 63 bytes of scratch per corner
+   * of the largest face. */
+  uint32_t tess_quality;
 } tobj_load_config;
 
 TOBJ_API tobj_load_config tobj_default_config(void);

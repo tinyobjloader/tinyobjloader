@@ -1,5 +1,38 @@
 # Remaining formal verification tasks
 
+> **Retired (2026-12):** `tobj_tess_run2d` was rewritten to use exact
+> orientation predicates (no epsilon, no `relax`-scaled tolerance, no
+> `tobj_point_in_tri` / `tobj_tess_update_reflex`). The hand-written C0
+> models of the old ear loop (`Ear*`, `Run2d*` except the fan step,
+> `Wired*`, `Gap4*`, `PolyTop*`, `PolyDispatch`, `PolyUnified`,
+> `PolyN3Wire`/`PolyN4Wire` and their dependents) and the `epsdiff` probe
+> were deleted with it. Every section below that cites those files describes
+> the retired loop and is kept only as history. The replacement is `Obj/TessEar.lean` (schedule-level count, exact area
+> conservation, and no flipped/degenerate triangles when every clip is a real
+> ear) plus `tools/orientdiff.sh` (C `tobj_orient_sign` vs an exact `Int`
+> oracle), and `Obj/TessDP.lean` (the small-face DP returns exactly the
+> minimum-cost triangulation). Open: the geometric half of the two ears theorem (`Obj/TessEars.lean` proves two ears for any triangulation; that every simple polygon has an empty-triangle triangulation is assumed), and a MiniC refinement of the new loop
+> against `Obj.TessEar.run`.
+>
+> **Also retired (2026-12):** the n==4 branch of `tobj_tess_polygon_core`
+> now chooses the diagonal from exact `tobj_orient_sign` signs, not from
+> `tobj_orient2d` values compared against `scale^2 * TOBJ_TESS_REL`. The C0
+> n==4 models (`N4Decision`, `N4Split`, `N4Top`, `N4Callable`, `N4Bridge`,
+> `PolyCore4*`) described the epsilon test and were deleted; `Obj/TessQuad.lean`
+> specifies the exact choice. The n==3 status is now exact too
+> (`tobj_orient_sign == 0`), and `tobj_orient2d` / `tobj_tess_scale2d` were
+> removed with their refinement proofs (`ObjOrient2d`, `ObjScale2d`) and the
+> C0 models built on them.
+>
+> **Also retired (2026-12):** `tobj_tess_project` no longer rotates into an
+> in-plane basis around the first corner; it drops the axis of the largest
+> normal component and copies the other two coordinates unchanged, so the
+> exact predicates see the input's own collinearities. The C0 projection
+> models (`ProjectionBasis`, `ProjectionLoop`, `ProjectPrefix*`,
+> `ProjUnified`, `Newell`, `NormalSelect`, `NormalGiven`, `CoordMax*`,
+> `BBoxFallback*`, and everything importing them: 39 files in all) were
+> deleted.
+
 This file tracks open gaps found by the audit of the Lean C0 formalization.
 It is **not** a claim that the current proofs are unsound: every instruction in
 the canonical programs is covered by a `StepCall` / `RunsCall` /

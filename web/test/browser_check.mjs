@@ -500,6 +500,20 @@ async function main() {
       }
     }
 
+    await evaluate("(() => { const s = document.getElementById('sample'); s.value = 'tess-convex'; s.dispatchEvent(new Event('change')); })()");
+    const tessSample = await waitForStatus(
+      (t, k) => k !== 'error' && t.startsWith('tess-convex.obj: '), 'tessellation sample', 200,
+    );
+    check(!tessSample.timeout, `tessellation sample: ${tessSample.text}`);
+    check(await evaluate("document.getElementById('shading').value === 'wireframe'"),
+      'tessellation sample uses wireframe');
+    await evaluate("(() => { const s = document.getElementById('tessellation'); s.value = 'area'; s.dispatchEvent(new Event('change')); })()");
+    const tessChanged = await waitForStatus(
+      (t, k) => k !== 'error' && t.startsWith('tess-convex.obj: ') && t.includes('Equal area'),
+      'tessellation switch', 200,
+    );
+    check(!tessChanged.timeout, `tessellation switch: ${tessChanged.text}`);
+
     check(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`);
     check(exceptions.length === 0, `page exceptions: ${exceptions.join(' | ')}`);
 

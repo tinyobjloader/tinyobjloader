@@ -16,6 +16,10 @@ typedef struct TOBJ_TESS_T(tobj_tess_desc) {
   size_t scratch_size; /* size of scratch in bytes */
 
   const tobj_tess_allocator *alloc; /* used only when buffers are missing */
+
+  uint32_t quality; /* TOBJ_TESS_QUALITY_*; 0 = DEFAULT */
+  uint8_t *out_pair; /* optional, n-2 entries: 1 = this triangle and the
+                        next form a convex quad (QUAD; else all 0) */
 } TOBJ_TESS_T(tobj_tess_desc);
 
 /* Triangulate one polygon ring. Never crashes/loops for n >= 3. */
@@ -54,3 +58,24 @@ int TOBJ_TESS_T(tobj_tess_faces)(
     TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
     uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
     uint8_t *out_status, size_t *out_count);
+
+/* tobj_tess_faces with TOBJ_TESS_FLAG_* applied to every face with n > 3
+ * (NORMAL_GIVEN is ignored: the batch has no per-face normals). */
+int TOBJ_TESS_T(tobj_tess_faces_flags)(
+    const TOBJ_TESS_REAL *points, size_t npts, const int *corner_v,
+    size_t cstride, const uint32_t *arity, const uint8_t *posok, size_t nf,
+    TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
+    uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
+    uint8_t *out_status, size_t *out_count, uint32_t flags);
+
+/* tobj_tess_faces_flags with a TOBJ_TESS_QUALITY_* objective for every face;
+ * it takes effect only when scratch_size >= tobj_tess_scratch_size_quality
+ * of the largest face. out_pair (optional, one entry per output triangle)
+ * receives the QUAD pairing flags, 0 elsewhere. */
+int TOBJ_TESS_T(tobj_tess_faces_quality)(
+    const TOBJ_TESS_REAL *points, size_t npts, const int *corner_v,
+    size_t cstride, const uint32_t *arity, const uint8_t *posok, size_t nf,
+    TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
+    uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
+    uint8_t *out_status, size_t *out_count, uint32_t flags, uint32_t quality,
+    uint8_t *out_pair);

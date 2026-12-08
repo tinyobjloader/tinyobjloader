@@ -5,6 +5,7 @@
  */
 #include "acutest.h"
 #include "tiny_obj_c.h"
+#include "tobj_tess.h"
 
 #include <string.h>
 
@@ -194,6 +195,92 @@ static void test_quad_triangulation(void) {
   TEST_CHECK(sc.shapes[0].mesh.num_faces == 2);   /* 2 triangles */
   TEST_CHECK(sc.shapes[0].mesh.num_indices == 6); /* 6 indices */
   tobj_scene_free_f(&sc);
+}
+
+/* tess_flags reaches the tessellator: FORCE_FAN gives the fan from each
+ * face's first corner, the default (DP for these small faces) does not,
+ * and NO_DP keeps the triangle count. */
+static void test_tess_flags(void) {
+  static const uint32_t modes[3] = {0u, TOBJ_TESS_FLAG_NO_DP,
+                                    TOBJ_TESS_FLAG_FORCE_FAN};
+  size_t counts[3];
+  int fan[3];
+  for (int m = 0; m < 3; m++) {
+    tobj_load_config cfg = tobj_default_config();
+    cfg.tess_flags = modes[m];
+    tobj_scene_d sc;
+    TEST_CHECK(tobj_load_obj_from_file_d(&sc, "tess/fixtures/dp_small.obj", &cfg,
+                                         NULL) == TOBJ_OK);
+    const tobj_mesh_d *mesh = &sc.shapes[0].mesh;
+    counts[m] = mesh->num_indices;
+    /* every face of dp_small.obj has its own vertices, numbered in order,
+       so face f's corners start at its first triangle's first index */
+    fan[m] = 1;
+    size_t t = 0;
+    while (t < mesh->num_faces) {
+      int c0 = mesh->indices[3 * t].vertex_index;
+      size_t k = 0;
+      while (t + k < mesh->num_faces &&
+             mesh->indices[3 * (t + k)].vertex_index == c0 &&
+             mesh->indices[3 * (t + k) + 1].vertex_index == c0 + (int)k + 1 &&
+             mesh->indices[3 * (t + k) + 2].vertex_index == c0 + (int)k + 2)
+        k++;
+      if (k == 0) {
+        fan[m] = 0;
+        break;
+      }
+      t += k;
+    }
+    tobj_scene_free_d(&sc);
+  }
+  TEST_CHECK(counts[0] == counts[1] && counts[0] == counts[2]);
+  TEST_CHECK_(fan[2], "FORCE_FAN output is a fan per face");
+  TEST_CHECK_(!fan[0], "default output is not all fans");
+}
+
+/* tess_quality reaches both loader paths (the batch core and, with
+ * parse_freeform, the per-face builder) with identical results; QUAD pairs
+ * share their diagonal and face_quad_pair exists only for QUAD. */
+static void test_tess_quality(void) {
+  static const uint32_t qs[4] = {0u, TOBJ_TESS_QUALITY_SHAPE,
+                                 TOBJ_TESS_QUALITY_AREA, TOBJ_TESS_QUALITY_QUAD};
+  size_t nidx0 = 0;
+  for (int qi = 0; qi < 4; qi++) {
+    tobj_scene_d sc[2];
+    for (int path = 0; path < 2; path++) {
+      tobj_load_config cfg = tobj_default_config();
+      cfg.tess_quality = qs[qi];
+      cfg.parse_freeform = path == 1;
+      TEST_CHECK(tobj_load_obj_from_file_d(&sc[path], "tess/fixtures/gen-lattice.obj",
+                                           &cfg, NULL) == TOBJ_OK);
+    }
+    const tobj_mesh_d *m0 = &sc[0].shapes[0].mesh, *m1 = &sc[1].shapes[0].mesh;
+    TEST_CHECK(m0->num_indices == m1->num_indices);
+    TEST_CHECK(memcmp(m0->indices, m1->indices,
+                      m0->num_indices * sizeof(tobj_index)) == 0);
+    if (qi == 0) nidx0 = m0->num_indices;
+    TEST_CHECK(m0->num_indices == nidx0);
+    if (qs[qi] != TOBJ_TESS_QUALITY_QUAD) {
+      TEST_CHECK(m0->face_quad_pair == NULL && m1->face_quad_pair == NULL);
+    } else {
+      TEST_CHECK(m0->face_quad_pair != NULL && m1->face_quad_pair != NULL);
+      size_t pairs = 0;
+      for (size_t f = 0; f < m0->num_faces; f++) {
+        TEST_CHECK(m0->face_quad_pair[f] == m1->face_quad_pair[f]);
+        if (!m0->face_quad_pair[f]) continue;
+        TEST_CHECK(f + 1 < m0->num_faces);
+        const tobj_index *a = m0->indices + 3 * f, *b = a + 3;
+        TEST_CHECK(a[1].vertex_index == b[2].vertex_index &&
+                   a[2].vertex_index == b[1].vertex_index);
+        pairs++;
+        f++;
+      }
+      TEST_CHECK_(pairs * 2 > m0->num_faces * 3 / 4, "%zu pairs of %zu triangles",
+                  pairs, m0->num_faces);
+    }
+    tobj_scene_free_d(&sc[0]);
+    tobj_scene_free_d(&sc[1]);
+  }
 }
 
 static void test_no_triangulation(void) {
@@ -500,6 +587,8 @@ TEST_LIST = {
     {"core_load_flat_both_precisions", test_core_load_flat_both_precisions},
     {"quad_triangulation", test_quad_triangulation},
     {"no_triangulation", test_no_triangulation},
+    {"tess_flags", test_tess_flags},
+    {"tess_quality", test_tess_quality},
     {"negative_relative_index", test_negative_relative_index},
     {"bom_and_crlf", test_bom_and_crlf},
     {"vertex_colors", test_vertex_colors},

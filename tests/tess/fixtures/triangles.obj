@@ -1,0 +1,21 @@
+# Three-corner faces: degenerate exactly when the corners are collinear.
+# tess-default: expect=ok check=valid
+# thin sliver, apex 1e-9 off the base at size 1e3 (the old epsilon called
+# this degenerate)
+v 0 0 0
+v 1000 0 0
+v 500 0.000000001 0
+f 1 2 3
+# exactly collinear
+# tess: expect=degenerate check=count
+v 0 0 1
+v 1 1 1
+v 3 3 1
+f 4 5 6
+# collinear in decimal but not in binary: (0.1,0.3) and (0.3,0.9) as
+# doubles span a doubled area of about 1.4e-17, so the face is valid
+# tess: expect=ok check=valid
+v 0 0 2
+v 0.1 0.3 2
+v 0.3 0.9 2
+f 7 8 9

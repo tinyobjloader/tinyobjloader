@@ -30,7 +30,8 @@ extern "C" {
  * `mtl_name` is the .mtl file name as the browser knows it; it is matched
  * against the basename of each `mtllib` token, ASCII case-insensitively.
  * Pass mtl_name = NULL or "" to accept the supplied .mtl for any mtllib.
- * `flags` is reserved and must be 0.
+ * `flags` selects tessellation: 0 default, 1 shape, 2 area, 3 quad,
+ * 4 ear clipping (skip the small-face DP).
  *
  * Returns an opaque handle > 0, or -tobj_result on failure. On failure
  * tobjw_last_message() carries the parser's diagnostics.

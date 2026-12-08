@@ -54,6 +54,25 @@ function checkShape(shapes, label) {
 
 const tinyobj = await initTinyObj();
 
+/* --- demo tessellation examples ---------------------------------------- */
+for (const sample of ['concave', 'convex', 'collinear']) {
+  const obj = await readFile(path.join(repo, 'web/demo/samples', `tess-${sample}.obj`));
+  check(obj.length < 16000, `tess-${sample}: sample size`);
+  const expected = obj.toString().split('\n').filter((line) => /^f\s/.test(line))
+    .reduce((sum, line) => sum + line.trim().split(/\s+/).length - 3, 0);
+  for (const tessellation of ['adaptive', 'ear', 'shape', 'area', 'quad']) {
+    const { shapes } = tinyobj.parse(obj, { tessellation });
+    check(shapes.reduce((sum, shape) => sum + shape.triangleCount, 0) === expected,
+      `tess-${sample}: ${tessellation} triangle count`);
+  }
+  if (sample === 'convex') {
+    const { shapes: ear } = tinyobj.parse(obj, { tessellation: 'ear' });
+    const { shapes: shape } = tinyobj.parse(obj, { tessellation: 'shape' });
+    check(ear[0].vertices.some((v, i) => v !== shape[0].vertices[i]),
+      'SHAPE changes the convex sample triangulation');
+  }
+}
+
 /* --- cube.obj + cube.mtl ------------------------------------------------- */
 {
   const obj = await load('cube.obj');

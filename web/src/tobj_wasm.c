@@ -11,6 +11,7 @@
 #include "tobj_wasm.h"
 
 #include "tiny_obj_c.h"
+#include "tobj_tess.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -388,7 +389,6 @@ int tobjw_load_memory(const uint8_t *obj, size_t obj_len, const uint8_t *mtl,
   tobjw_mtl_slot slot;
   tobj_result r;
 
-  (void)flags;
   tobjw_msg_reset();
   if (!obj || obj_len == 0) {
     static const char msg[] = "error: empty .obj input\n";
@@ -400,6 +400,8 @@ int tobjw_load_memory(const uint8_t *obj, size_t obj_len, const uint8_t *mtl,
   if (!m) return -TOBJ_ERR_ALLOC;
 
   cfg = tobj_default_config();
+  if (flags <= TOBJ_TESS_QUALITY_QUAD) cfg.tess_quality = flags;
+  else if (flags == 4u) cfg.tess_flags = TOBJ_TESS_FLAG_NO_DP;
   /* wasm32 size_t defaults to (size_t)-1/64 (~67 MB), which rejects large
    * real-world scenes such as dragon.obj. Keep explicit, still-bounded caps:
    * the wasm maximum memory (2 GB) remains the hard ceiling. */

@@ -30,7 +30,22 @@ lean_exe «tesscheck» where
 lean_exe «tesspredicates» where
   root := `TessPredicateProbe
 
-/-- Differential probe: the hand-written ear-loop `epsScaleFunc` vs the C
-    expression (GAP 7). Reads "<eps_bits> <relax>" lines from stdin. -/
-lean_exe «epsdiff» where
-  root := `EpsScaleDump
+/-- Exact orientation-sign oracle for `tools/orientdiff.sh`. -/
+lean_exe «orientsign» where
+  root := `OrientSignProbe
+
+/-- Lean transcription of the C DP for `tools/dpdiff.sh`. -/
+lean_exe «dpdiff» where
+  root := `DPDiff
+
+/-- Model of the C ear loop for `tools/walkdiff.sh`. -/
+lean_exe «walkdiff» where
+  root := `WalkDiff
+
+/-- Exact incircle-sign oracle for `tools/incircdiff.sh`. -/
+lean_exe «incircsign» where
+  root := `IncircSignProbe
+
+/-- Exact checks of the C quality output for `tools/qualitydiff.sh`. -/
+lean_exe «qualitycheck» where
+  root := `QualityCheck

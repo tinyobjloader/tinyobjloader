@@ -512,80 +512,6 @@ def tobj_tess_coordmax : Func where
   ]
 '''
 
-# ---------------------------------------------------------------------------
-# Expression "shapes" of the 2D predicates, for both builds.  The C expression
-# is normalised to a string; formal/Obj/C0/PredShape.lean symbolically executes
-# the FlatC functions and proves they produce the same string.
-# Normalisation: `x + -y` is `sub(x,y)` (exact in IEEE), `p2d[2*E]` is the x
-# coordinate of point E (`*idx(p,E)`), `p2d[2*E+1]` its y (`*(idx(p,E)+8)`).
-# ---------------------------------------------------------------------------
-OPNAMES = {"+": "add", "-": "sub", "*": "mul", "%": "mod"}
-
-def strip(n):
-    while isinstance(n, dict) and n.get("kind") in (
-            "ImplicitCastExpr", "ParenExpr", "CStyleCastExpr", "MaterializeTemporaryExpr"):
-        n = n["inner"][0]
-    return n
-
-def norm(n, env):
-    n = strip(n)
-    k = n.get("kind")
-    if k == "IntegerLiteral":
-        return str(int(n["value"]))
-    if k == "DeclRefExpr":
-        nm = n["referencedDecl"]["name"]
-        return env.get(nm, nm)
-    if k == "UnaryOperator" and n.get("opcode") == "-":
-        return f"neg({norm(n['inner'][0], env)})"
-    if k == "BinaryOperator" and n.get("opcode") in OPNAMES:
-        a = norm(n["inner"][0], env)
-        b = norm(n["inner"][1], env)
-        op = OPNAMES[n["opcode"]]
-        if op == "add" and b.startswith("neg(") and b.endswith(")"):
-            return f"sub({a},{b[4:-1]})"
-        return f"{op}({a},{b})"
-    if k == "CallExpr":
-        callee = strip(n["inner"][0])["referencedDecl"]["name"]
-        if callee in ("__builtin_fma", "fma"):
-            return "fma(" + ",".join(norm(x, env) for x in n["inner"][1:]) + ")"
-        die(f"shape: unsupported call {callee}")
-    if k == "ArraySubscriptExpr":
-        base = strip(n["inner"][0])["referencedDecl"]["name"]
-        idx = norm(n["inner"][1], env)
-        if env.get("__point_base") == base:
-            if idx.startswith("mul(2,") and idx.endswith(")"):
-                return f"*idx(p,{idx[6:-1]})"
-            if idx.startswith("add(mul(2,") and idx.endswith("),1)"):
-                return f"*(idx(p,{idx[10:-4]})+8)"
-            die(f"shape: unsupported point index {idx}")
-        return f"{base}{idx}"
-    die(f"shape: unsupported expression {k}")
-
-def predicate_shapes(defs):
-    tree = ast(defs)
-    fn = find_func(tree, "tobj_orient2d")
-    ret = [x for x in walk(fn) if x.get("kind") == "ReturnStmt"][0]
-    orient = norm(ret["inner"][0], {})
-    fn = find_func(tree, "tobj_tess_signed_area")
-    env = {"__point_base": "p2d"}
-    for v in walk(fn):
-        if v.get("kind") == "VarDecl" and v.get("name") == "j":
-            env["j"] = norm(v["inner"][0], {})
-    upd = [x for x in walk(fn) if x.get("kind") == "CompoundAssignOperator"][0]
-    if upd.get("opcode") != "+=":
-        die("signed_area: expected +=")
-    lhs = norm(upd["inner"][0], env)
-    area = f"add({lhs},{norm(upd['inner'][1], env)})"
-    return orient, area
-
-def translate_shapes():
-    out = []
-    for tag, defs in (("unfused", ()), ("fused", ("-DTOBJ_TESS_USE_FMA",))):
-        o, a = predicate_shapes(defs)
-        out.append(f'def shape_orient2d_{tag} : String := "{o}"')
-        out.append(f'def shape_area_{tag} : String := "{a}"')
-    return "\n".join(out) + "\n"
-
 def main():
     tree = ast()
     layout = layout_info()
@@ -604,7 +530,6 @@ def main():
     chunks.append(translate_is_finite())
     chunks.append(translate_finite_scan())
     chunks.append(translate_coordmax())
-    chunks.append(translate_shapes())
     chunks.append("def prog : Prog := #[tobj_tess_result_init_f, tobj_tess_result_init_d, tobj_size_to_int, tobj_strlen, tobj_tess_align, tobj_tess_scratch_size, tobj_tess_pt, tobj_tess_work_bind, tobj_tess_emit, tobj_dabs, tobj_is_finite, tobj_tess_finite_scan, tobj_tess_coordmax]")
     chunks.append("")
     chunks.append("end Obj.C0.Gen")

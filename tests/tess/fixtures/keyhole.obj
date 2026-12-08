@@ -1,0 +1,57 @@
+# Holes as OBJ faces carry them: one ring that walks into each hole along a
+# doubled bridge edge (weakly simple). Touching is allowed; crossings and
+# overlaps are not.
+# tess-default: expect=ok check=valid
+# 10x10 square with a 4x4 square hole, bridge from (0,0) to (3,3)
+v 0 0 0
+v 10 0 0
+v 10 10 0
+v 0 10 0
+v 3 3 0
+v 3 7 0
+v 7 7 0
+v 7 3 0
+f 1 2 3 4 1 5 6 7 8 5
+# two holes chained by bridges
+v 0 0 1
+v 20 0 1
+v 20 10 1
+v 0 10 1
+v 2 2 1
+v 2 8 1
+v 8 8 1
+v 8 2 1
+v 12 2 1
+v 12 8 1
+v 18 8 1
+v 18 2 1
+f 9 10 11 12 9 13 14 15 16 17 18 19 20 17 16 13
+# pinch: the hole touches the outer ring at one corner (no bridge)
+v 0 0 2
+v 10 0 2
+v 10 10 2
+v 5 10 2
+v 7 5 2
+v 3 5 2
+v 5 10 2
+v 0 10 2
+f 21 22 23 24 25 26 27 28
+# island inside a hole: outer square, bridge to the hole (clockwise), bridge
+# from the hole to the island (counter-clockwise), and back. The island is
+# a separate solid joined by a zero-width bridge: 16 corners need 14
+# triangles but only 10 can have area (8 + 2), so the face is necessarily
+# degenerate; it must still come out as 14 in-range triangles.
+# tess: expect=degenerate check=count
+v 0 0 3
+v 20 0 3
+v 20 20 3
+v 0 20 3
+v 4 4 3
+v 4 16 3
+v 16 16 3
+v 16 4 3
+v 8 8 3
+v 12 8 3
+v 12 12 3
+v 8 12 3
+f 29 30 31 32 29 33 34 35 36 33 37 38 39 40 37 33

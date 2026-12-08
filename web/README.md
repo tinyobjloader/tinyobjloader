@@ -51,6 +51,12 @@ for (const shape of model.shapes) {
 }
 ```
 
+Pass `{ tessellation: 'shape' }` to favor triangle shape. The available modes
+are `adaptive` (the default), `ear` (skip the small-face dynamic program),
+`shape`, `area`, and `quad` (convex pair matching). Every mode returns a
+triangle stream. The web demo lets you compare modes in wireframe on the
+tessellation samples or a loaded OBJ.
+
 `parse()` returns
 
 ```js
