@@ -379,8 +379,34 @@ static int run_file(const char *path) {
   return 0;
 }
 
-int main(int argc, char **argv) {
+/* The z-order soundness proof (formal/Obj/TessZOrder.lean) uses a
+ * reference interleave and models tobj_tess_zq as the clamped floor; check
+ * the C against both: spread exhaustively, the quantiser on edge values. */
+static int selftest_zorder(void) {
   int bad = 0;
+  for (uint32_t x = 0; x < 32768u; x++) {
+    uint32_t ref = 0;
+    for (int i = 0; i < 15; i++) ref |= ((x >> i) & 1u) << (2 * i);
+    if (tobj_tess_spread(x) != ref) bad++;
+  }
+  static const double ts[] = {-1e300, -1.0, -0.5, 0.0, 0.25, 1.0, 1.5,
+                              2.999999, 3.0, 1234.75, 32766.5, 32767.0,
+                              32767.9, 32768.0, 1e300};
+  for (size_t i = 0; i < sizeof ts / sizeof ts[0]; i++) {
+    double f = ts[i] < 0 ? 0.0 : (ts[i] > 32767.0 ? 32767.0 : ts[i]);
+    uint32_t want = 0;
+    while ((double)(want + 1u) <= f) want++;
+    if (tobj_tess_zq(ts[i], 0.0, 1.0) != want) bad++;
+  }
+  double nan = 0.0;
+  nan = nan / nan;
+  if (tobj_tess_zq(nan, 0.0, 1.0) != 0u) bad++;
+  if (bad) fprintf(stderr, "tess_fixtures: z-order self-test: %d mismatches\n", bad);
+  return bad != 0;
+}
+
+int main(int argc, char **argv) {
+  int bad = selftest_zorder();
   for (int i = 1; i < argc; i++) bad |= run_file(argv[i]);
   if (bad || g_fail) {
     fprintf(stderr, "tess_fixtures: %d failure(s)\n", g_fail + bad);
