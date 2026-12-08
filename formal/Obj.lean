@@ -22,6 +22,7 @@ import Obj.TessDP
 import Obj.TessEars
 import Obj.TessQuad
 import Obj.TessZOrder
+import Obj.TessDPExec
 import Obj.C.Proofs.ObjTessEmit
 import Obj.C.Proofs.ObjTessFan
 import Obj.C.Proofs.ObjMemcpy

@@ -33,3 +33,7 @@ lean_exe «tesspredicates» where
 /-- Exact orientation-sign oracle for `tools/orientdiff.sh`. -/
 lean_exe «orientsign» where
   root := `OrientSignProbe
+
+/-- Lean transcription of the C DP for `tools/dpdiff.sh`. -/
+lean_exe «dpdiff» where
+  root := `DPDiff
