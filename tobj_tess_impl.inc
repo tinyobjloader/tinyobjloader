@@ -327,6 +327,37 @@ static void TOBJ_TESS_T(tobj_tess_pair)(const TOBJ_TESS_REAL *pts,
   for (uint32_t i = 0; i < 3u * T; i++) out[i] = tmp[i];
 }
 
+/* For SHAPE / QUAD on a strictly convex ring whose triangulation is the
+ * fan from corner 0 (the convex fast path), rewrite it as a balanced one:
+ * clip every other ear of the remaining corners, level by level (corners
+ * at multiples of s, plus n - 1, for s = 1, 2, 4, ...). Lawson flipping
+ * from the fan needs about n^2 / 4 flips on round faces; from here it needs
+ * far fewer. Any triangulation of a strictly convex ring is valid. */
+static void TOBJ_TESS_T(tobj_tess_balance)(tobj_tess_work *w, uint32_t n,
+                                            uint32_t *out, uint32_t quality) {
+  if ((quality != TOBJ_TESS_QUALITY_SHAPE && quality != TOBJ_TESS_QUALITY_QUAD) ||
+      n < 6u)
+    return;
+  for (uint32_t t = 0; t + 2u < n; t++)
+    if (out[3u * t] != 0u || out[3u * t + 1u] != t + 1u || out[3u * t + 2u] != t + 2u)
+      return;
+  int ws = tobj_tess_winding(w, n);
+  for (uint32_t i = 0; i < n; i++)
+    if (ws * tobj_orient_sign(tobj_tess_pt(w, (i + n - 1u) % n), tobj_tess_pt(w, i),
+                              tobj_tess_pt(w, (i + 1u) % n)) <= 0)
+      return;
+  uint32_t k = 0;
+  for (uint32_t s = 1u; s < n; s *= 2u) {
+    uint32_t m = (n - 2u) / s + 2u; /* multiples of s below n - 1, then n - 1 */
+    if (m < 3u) break;
+    for (uint32_t j = 0; j + 2u < m; j += 2u) {
+      uint32_t c = j + 2u == m - 1u ? n - 1u : (j + 2u) * s;
+      tobj_tess_emit(out, &k, j * s, (j + 1u) * s, c);
+    }
+    if (s > n / 2u) break;
+  }
+}
+
 /* Diagonal flips on the n-2 triangles in `out` (each strictly convex with
  * the ring's winding) toward the quality objective. Boundary edges never
  * change and a flip is taken only if both new triangles are strictly
@@ -603,6 +634,8 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
     status = TOBJ_TESS_OK;
   } else {
     status = tobj_tess_run2d(w, n, out, desc->flags);
+    if (status == TOBJ_TESS_OK)
+      TOBJ_TESS_T(tobj_tess_balance)(w, n, out, desc->quality);
   }
   if (desc->out_pair)
     for (uint32_t t = 0; t < tri; t++) desc->out_pair[t] = 0;
@@ -759,6 +792,8 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
     status = TOBJ_TESS_OK;
   } else {
     status = tobj_tess_run2d(&w, n, out, desc->flags);
+    if (status == TOBJ_TESS_OK)
+      TOBJ_TESS_T(tobj_tess_balance)(&w, n, out, desc->quality);
   }
   if (desc->out_pair)
     for (uint32_t t = 0; t < tri; t++) desc->out_pair[t] = 0;

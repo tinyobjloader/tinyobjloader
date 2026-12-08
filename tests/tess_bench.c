@@ -11,7 +11,7 @@
  *   ear-lin TOBJ_TESS_FLAG_NO_DP, plain scratch (linear ear search)
  *   fan     TOBJ_TESS_FLAG_FORCE_FAN (lower bound; invalid on concave)
  *
- * Then, per shape, the quality objectives (TOBJ_TESS_QUALITY_*): time,
+ * Then, per shape (plus a 4:1 ellipse), the quality objectives (TOBJ_TESS_QUALITY_*): time,
  * smallest triangle angle, area coefficient of variation, and for QUAD
  * the share of triangles paired into convex quads.
  */
@@ -46,6 +46,12 @@ static void put(double *p, uint32_t i, double x, double y) {
 static uint32_t shape_regular(double *p, uint32_t n) {
   for (uint32_t i = 0; i < n; i++)
     put(p, i, cos(2 * PI * i / n), sin(2 * PI * i / n));
+  return n;
+}
+
+static uint32_t shape_ellipse(double *p, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++)
+    put(p, i, 4.0 * cos(2.0 * PI * i / n), sin(2.0 * PI * i / n));
   return n;
 }
 
@@ -256,6 +262,7 @@ int main(void) {
   static const uint32_t qs[] = {8, 16, 64, 256, 1024};
   quality_table("regular n-gon", shape_regular, qs, 5);
   quality_table("random convex", shape_convex, qs, 5);
+  quality_table("ellipse 4:1", shape_ellipse, qs, 5);
   quality_table("star (two radii)", shape_star, qs, 5);
   quality_table("wavy outline", shape_wavy, qs + 2, 3);
   quality_table("comb", shape_comb, qs + 2, 3);
