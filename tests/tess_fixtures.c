@@ -22,6 +22,7 @@
 #include "../tobj_tess.c"
 #include "tiny_obj_c.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -266,6 +267,50 @@ static unsigned char *g_scratch;
 static size_t g_scratch_cap;
 static uint32_t *g_out, *g_out2;
 static uint32_t g_out_cap;
+static uint32_t g_quality; /* --quality=shape|area */
+static double g_sum_minang, g_sum_cv, g_sum_minang0, g_sum_cv0;
+static size_t g_nmetric;
+
+/* Smallest 3D angle (degrees) and coefficient of variation of the 3D areas
+ * over a face's triangles. */
+static void metrics(const double *p, const uint32_t *t, uint32_t nt,
+                    double *minang, double *cv, double *sumsq) {
+  double mn = 180.0, s = 0.0, s2 = 0.0;
+  for (uint32_t i = 0; i < nt; i++) {
+    double ar = 0.0;
+    for (int k = 0; k < 3; k++) {
+      const double *a = p + 3 * t[3 * i + k], *b = p + 3 * t[3 * i + (k + 1) % 3],
+                   *c = p + 3 * t[3 * i + (k + 2) % 3];
+      double u[3], v[3];
+      for (int j = 0; j < 3; j++) {
+        u[j] = b[j] - a[j];
+        v[j] = c[j] - a[j];
+      }
+      double cr[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2],
+                      u[0] * v[1] - u[1] * v[0]};
+      double cl = sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+      double ang = atan2(cl, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) * 57.29577951308232;
+      if (ang < mn) mn = ang;
+      ar = 0.5 * cl;
+    }
+    s += ar;
+    s2 += ar * ar;
+  }
+  double mean = s / nt, var = s2 / nt - mean * mean;
+  *minang = mn;
+  *cv = mean > 0.0 && var > 0.0 ? sqrt(var) / mean : 0.0;
+  *sumsq = s2;
+}
+
+/* The face lies in an axis plane (exact 2D angles in the core). */
+static int axis_plane(const double *p, uint32_t n) {
+  for (int ax = 0; ax < 3; ax++) {
+    int same = 1;
+    for (uint32_t i = 1; i < n && same; i++) same = p[3 * i + ax] == p[ax];
+    if (same) return 1;
+  }
+  return 0;
+}
 
 static tobj_tess_result tess(const double *p, uint32_t n, uint32_t flags,
                              size_t scratch, uint32_t *out) {
@@ -278,13 +323,15 @@ static tobj_tess_result tess(const double *p, uint32_t n, uint32_t flags,
   d.out_cap = 3u * n;
   d.scratch = g_scratch;
   d.scratch_size = scratch;
+  d.quality = g_quality;
   tobj_tess_result r;
   tobj_tess_polygon_d(&d, &r);
   return r;
 }
 
 static void check_face(const double *p, uint32_t n, face_spec sp) {
-  size_t need = tobj_tess_scratch_size_dp(n);
+  size_t need = g_quality ? tobj_tess_scratch_size_quality(n)
+                          : tobj_tess_scratch_size_dp(n);
   if (need > g_scratch_cap) {
     g_scratch_cap = need;
     g_scratch = realloc(g_scratch, need);
@@ -310,7 +357,7 @@ static void check_face(const double *p, uint32_t n, face_spec sp) {
       return;
     }
   }
-  if (sp.fan)
+  if (sp.fan && !g_quality)
     for (uint32_t i = 0; i < r.num_triangles; i++)
       if (g_out[3 * i] != 0 || g_out[3 * i + 1] != i + 1 ||
           g_out[3 * i + 2] != i + 2) {
@@ -318,6 +365,29 @@ static void check_face(const double *p, uint32_t n, face_spec sp) {
         break;
       }
   if (sp.check == CHECK_VALID) check_valid(p, n, g_out, r.num_triangles);
+
+  if (g_quality) {
+    if (sp.check != CHECK_VALID || r.status != TOBJ_TESS_OK || n < 4) return;
+    uint32_t q = g_quality;
+    g_quality = 0;
+    tobj_tess_result r0 = tess(p, n, 0, need, g_out2);
+    g_quality = q;
+    double ma, cv, ss, ma0, cv0, ss0;
+    metrics(p, g_out, r.num_triangles, &ma, &cv, &ss);
+    metrics(p, g_out2, r0.num_triangles, &ma0, &cv0, &ss0);
+    g_sum_minang += ma;
+    g_sum_cv += cv;
+    g_sum_minang0 += ma0;
+    g_sum_cv0 += cv0;
+    g_nmetric++;
+    /* Delaunay maximises the minimum angle (exact on axis-plane faces); the
+     * AREA DP is optimal and its flips only lower the sum of squares. */
+    if (q == TOBJ_TESS_QUALITY_SHAPE && axis_plane(p, n) && ma < ma0 - 1e-9)
+      FAIL("SHAPE min angle %.6f below DEFAULT %.6f", ma, ma0);
+    if (q == TOBJ_TESS_QUALITY_AREA && ss > ss0 * (1.0 + 1e-9))
+      FAIL("AREA sum of squares %.17g above DEFAULT %.17g", ss, ss0);
+    return;
+  }
 
   /* The linear search is quadratic or worse on the large worst-case
    * fixtures; tess_tester covers the equivalence on big random rings. */
@@ -407,7 +477,21 @@ static int selftest_zorder(void) {
 
 int main(int argc, char **argv) {
   int bad = selftest_zorder();
-  for (int i = 1; i < argc; i++) bad |= run_file(argv[i]);
+  for (int i = 1; i < argc; i++) {
+    if (!strncmp(argv[i], "--quality=", 10)) {
+      const char *q = argv[i] + 10;
+      g_quality = !strcmp(q, "shape") ? TOBJ_TESS_QUALITY_SHAPE
+                  : !strcmp(q, "area") ? TOBJ_TESS_QUALITY_AREA
+                                       : 0;
+      continue;
+    }
+    bad |= run_file(argv[i]);
+  }
+  if (g_quality && g_nmetric)
+    printf("tess_fixtures: %zu faces, mean min angle %.2f deg (default %.2f), "
+           "mean area CV %.3f (default %.3f)\n",
+           g_nmetric, g_sum_minang / g_nmetric, g_sum_minang0 / g_nmetric,
+           g_sum_cv / g_nmetric, g_sum_cv0 / g_nmetric);
   if (bad || g_fail) {
     fprintf(stderr, "tess_fixtures: %d failure(s)\n", g_fail + bad);
     return 1;

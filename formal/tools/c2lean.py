@@ -127,6 +127,23 @@ FUNCTIONS = [
     "tobj_tess_drop_fill_d",
     "tobj_tess_eb_set",
     "tobj_tess_eb_holds",
+    "tobj_tess_flip_bytes",
+    "tobj_tess_scratch_size_quality",
+    "tobj_tess_key_sift",
+    "tobj_tess_key_sort",
+    "tobj_grow_prod4",
+    "tobj_incircle_ok",
+    "tobj_incircle_sign",
+    "tobj_tess_area_sq_f",
+    "tobj_tess_area_sq_d",
+    "tobj_tess_dotcross_f",
+    "tobj_tess_dotcross_d",
+    "tobj_tess_angle_flip_f",
+    "tobj_tess_angle_flip_d",
+    "tobj_tess_axis_plane_f",
+    "tobj_tess_axis_plane_d",
+    "tobj_tess_improve_f",
+    "tobj_tess_improve_d",
 ]
 
 # String literals live in one read-only block at this index.

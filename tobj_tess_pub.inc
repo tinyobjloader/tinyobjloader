@@ -16,6 +16,8 @@ typedef struct TOBJ_TESS_T(tobj_tess_desc) {
   size_t scratch_size; /* size of scratch in bytes */
 
   const tobj_tess_allocator *alloc; /* used only when buffers are missing */
+
+  uint32_t quality; /* TOBJ_TESS_QUALITY_*; 0 = DEFAULT */
 } TOBJ_TESS_T(tobj_tess_desc);
 
 /* Triangulate one polygon ring. Never crashes/loops for n >= 3. */
@@ -63,3 +65,13 @@ int TOBJ_TESS_T(tobj_tess_faces_flags)(
     TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
     uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
     uint8_t *out_status, size_t *out_count, uint32_t flags);
+
+/* tobj_tess_faces_flags with a TOBJ_TESS_QUALITY_* objective for every face;
+ * it takes effect only when scratch_size >= tobj_tess_scratch_size_quality
+ * of the largest face. */
+int TOBJ_TESS_T(tobj_tess_faces_quality)(
+    const TOBJ_TESS_REAL *points, size_t npts, const int *corner_v,
+    size_t cstride, const uint32_t *arity, const uint8_t *posok, size_t nf,
+    TOBJ_TESS_REAL *ring, size_t ring_cap, void *scratch, size_t scratch_size,
+    uint32_t *ftri, uint32_t *out, size_t out_cap, uint32_t *out_ntri,
+    uint8_t *out_status, size_t *out_count, uint32_t flags, uint32_t quality);

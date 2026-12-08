@@ -41,3 +41,7 @@ lean_exe «dpdiff» where
 /-- Model of the C ear loop for `tools/walkdiff.sh`. -/
 lean_exe «walkdiff» where
   root := `WalkDiff
+
+/-- Exact incircle-sign oracle for `tools/incircdiff.sh`. -/
+lean_exe «incircsign» where
+  root := `IncircSignProbe

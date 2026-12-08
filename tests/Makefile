@@ -129,6 +129,8 @@ check_c_freestanding: tester_c_freestanding
 
 check_tess_fixtures: tess_fixtures
 	./tess_fixtures $(TESS_FIXTURES)
+	./tess_fixtures --quality=shape $(TESS_FIXTURES)
+	./tess_fixtures --quality=area $(TESS_FIXTURES)
 
 # Generated fixtures and fuzzer seeds are current (needs python3; not in check).
 check_tess_gen:

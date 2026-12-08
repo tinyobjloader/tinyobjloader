@@ -109,6 +109,17 @@ size_t tobj_tess_scratch_size_dp(uint32_t n) {
          tobj_tess_z_bytes(n);
 }
 
+static size_t tobj_tess_flip_bytes(uint32_t n) {
+  size_t h = 3u * (size_t)(n - 2u);
+  return 3u * tobj_tess_align(h * sizeof(uint32_t), 16) + tobj_tess_align(h, 16) +
+         tobj_tess_align(h * sizeof(uint64_t), 16);
+}
+
+size_t tobj_tess_scratch_size_quality(uint32_t n) {
+  if (n < 3u) return tobj_tess_scratch_size_dp(n);
+  return tobj_tess_scratch_size_dp(n) + tobj_tess_flip_bytes(n);
+}
+
 static int tobj_tess_work_bind(tobj_tess_work *w, void *scratch, size_t size,
                                uint32_t n) {
   if (size < tobj_tess_scratch_size(n)) return 0;
@@ -307,6 +318,88 @@ static int tobj_orient_sign(const double *a, const double *b,
   tobj_grow_prod(e, &m, -b[1], c[0]);
   if (m == 0) return 0;
   return (e[m - 1] > 0.0) - (e[m - 1] < 0.0);
+}
+
+/* a*b*c*d into the expansion, exactly (no underflow or overflow inside
+ * tobj_incircle_ok's range). */
+static void tobj_grow_prod4(double *e, uint32_t *m, double a, double b,
+                            double c, double d) {
+  double p[2], q[4];
+  tobj_two_prod(a, b, &p[1], &p[0]);
+  for (int i = 0; i < 2; i++) tobj_two_prod(p[i], c, &q[2 * i + 1], &q[2 * i]);
+  for (int i = 0; i < 4; i++) tobj_grow_prod(e, m, q[i], d);
+}
+
+static int tobj_incircle_ok(double v) {
+  double x = tobj_dabs(v);
+  return x == 0.0 || (x >= 6.525304467998525e-55 && x <= 1.532495540865889e+54);
+}
+
+/* Sign of the incircle determinant | x y x^2+y^2 1 | over rows a, b, c, d:
+ * positive iff d lies strictly inside the circle through a, b, c when they
+ * are counterclockwise. Exact whenever every coordinate magnitude lies in
+ * [2^-180, 2^180] or is zero; outside that range the float value's sign. */
+static int tobj_incircle_sign(const double *a, const double *b,
+                              const double *c, const double *d) {
+  double adx = a[0] - d[0], ady = a[1] - d[1];
+  double bdx = b[0] - d[0], bdy = b[1] - d[1];
+  double cdx = c[0] - d[0], cdy = c[1] - d[1];
+  double bc = bdx * cdy - cdx * bdy, ca = cdx * ady - adx * cdy;
+  double ab = adx * bdy - bdx * ady;
+  double al = adx * adx + ady * ady, bl = bdx * bdx + bdy * bdy;
+  double cl = cdx * cdx + cdy * cdy;
+  double det = al * bc + bl * ca + cl * ab;
+  double perm = al * (tobj_dabs(bdx * cdy) + tobj_dabs(cdx * bdy)) +
+                bl * (tobj_dabs(cdx * ady) + tobj_dabs(adx * cdy)) +
+                cl * (tobj_dabs(adx * bdy) + tobj_dabs(bdx * ady));
+  if (tobj_is_finite(det) && tobj_is_finite(perm) &&
+      tobj_dabs(det) > 2.3e-15 * perm)
+    return (det > 0.0) - (det < 0.0);
+  const double *r[4] = {a, b, c, d};
+  for (int i = 0; i < 4; i++)
+    if (!tobj_incircle_ok(r[i][0]) || !tobj_incircle_ok(r[i][1]))
+      return (det > 0.0) - (det < 0.0);
+  /* Leibniz expansion of the 4x4 determinant with columns x, y, x^2+y^2, 1:
+   * row i takes x, row j takes y, row k takes the lift, the fourth the 1. */
+  double e[24 * 2 * 8];
+  uint32_t m = 0;
+  for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++)
+      for (int k = 0; k < 4; k++) {
+        if (i == j || j == k || i == k) continue;
+        int l = 6 - i - j - k;
+        int inv = (i > j) + (i > k) + (i > l) + (j > k) + (j > l) + (k > l);
+        double sg = (inv & 1) ? -1.0 : 1.0;
+        tobj_grow_prod4(e, &m, sg * r[i][0], r[j][1], r[k][0], r[k][0]);
+        tobj_grow_prod4(e, &m, sg * r[i][0], r[j][1], r[k][1], r[k][1]);
+      }
+  if (m == 0) return 0;
+  return (e[m - 1] > 0.0) - (e[m - 1] < 0.0);
+}
+
+static void tobj_tess_key_sift(uint32_t *idx, const uint64_t *key, uint32_t r,
+                               uint32_t len) {
+  for (;;) {
+    uint32_t c = 2u * r + 1u;
+    if (c >= len) return;
+    if (c + 1u < len && key[idx[c + 1u]] > key[idx[c]]) c++;
+    if (key[idx[r]] >= key[idx[c]]) return;
+    uint32_t t = idx[r];
+    idx[r] = idx[c];
+    idx[c] = t;
+    r = c;
+  }
+}
+
+/* Heap sort idx[0..h) by key[idx[]] ascending (no recursion, no allocation). */
+static void tobj_tess_key_sort(uint32_t *idx, const uint64_t *key, uint32_t h) {
+  for (uint32_t i = h / 2u; i > 0u; i--) tobj_tess_key_sift(idx, key, i - 1u, h);
+  for (uint32_t m = h; m > 1u; m--) {
+    uint32_t t = idx[0];
+    idx[0] = idx[m - 1u];
+    idx[m - 1u] = t;
+    tobj_tess_key_sift(idx, key, 0, m - 1u);
+  }
 }
 
 /* p strictly between a and b on a line through all three. */

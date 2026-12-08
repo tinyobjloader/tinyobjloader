@@ -17,6 +17,7 @@ python3 tools/c2flat.py --check
 sh tools/orientdiff.sh
 sh tools/dpdiff.sh 4000
 sh tools/walkdiff.sh 5000
+sh tools/incircdiff.sh
 
 
 if grep -R -n -w -E 'sorry|admit' Obj --include='*.lean'; then

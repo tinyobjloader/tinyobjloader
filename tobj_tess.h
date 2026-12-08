@@ -40,6 +40,25 @@ enum {
   TOBJ_TESS_FLAG_NO_DP = 1u << 3          /* never use the optimal DP path */
 };
 
+/* Triangle-quality objective (tobj_tess_desc.quality). Only the choice of
+ * diagonals changes: the output still has n-2 triangles over the face's
+ * own corners. DEFAULT is the plain exact triangulation. The others need
+ * scratch of at least tobj_tess_scratch_size_quality(n) (silently DEFAULT
+ * otherwise), use the DP on every face of 5..TOBJ_TESS_DP_MAX corners, then
+ * improve any face by diagonal flips that keep every triangle strictly
+ * convex (exact orientation):
+ *   SHAPE  near-equilateral: Delaunay flips. Faces lying in an axis plane
+ *          use the exact incircle test (max-min-angle triangulation); other
+ *          faces the 3D criterion (opposite angles summing past 180 deg).
+ *   AREA   equal areas: DP minimising the sum of squared areas (= the area
+ *          variance, the total being fixed), then flips that lower it.
+ * Other values behave as DEFAULT. */
+enum {
+  TOBJ_TESS_QUALITY_DEFAULT = 0,
+  TOBJ_TESS_QUALITY_SHAPE = 1,
+  TOBJ_TESS_QUALITY_AREA = 2
+};
+
 /* Faces with 5..TOBJ_TESS_DP_MAX corners are triangulated by an exact
  * O(n^3) dynamic program that minimises the summed 3D shape penalty
  * (sum of squared edge lengths squared over squared doubled area; slivers
@@ -80,6 +99,10 @@ size_t tobj_tess_scratch_size(uint32_t n);
 /* Scratch size that also enables the DP path for n <= TOBJ_TESS_DP_MAX and
  * the z-order ear search for n >= TOBJ_TESS_Z_MIN. Monotone in n. */
 size_t tobj_tess_scratch_size_dp(uint32_t n);
+
+/* Scratch for a quality objective other than DEFAULT: the DP size plus the
+ * flip pass's adjacency (about 21 * 3 * n bytes). Monotone in n. */
+size_t tobj_tess_scratch_size_quality(uint32_t n);
 
 typedef struct tobj_tess_result {
   uint32_t *indices;      /* == desc->out_indices, or an allocated block */
