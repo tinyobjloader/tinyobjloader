@@ -125,6 +125,8 @@ FUNCTIONS = [
     "tobj_tess_flat",
     "tobj_tess_drop_fill_f",
     "tobj_tess_drop_fill_d",
+    "tobj_tess_eb_set",
+    "tobj_tess_eb_holds",
 ]
 
 # String literals live in one read-only block at this index.

@@ -68,6 +68,9 @@ typedef struct {
   uint32_t *zk;    /* n Morton keys, or NULL when the z index is absent */
   uint32_t *zn;    /* n next in key order */
   uint32_t *zp;    /* n previous in key order */
+  uint32_t *eb;    /* n last ear blocker of each corner, or Z_NONE */
+  uint32_t *ebp;   /* n its prev at that test */
+  uint32_t *ebn;   /* n its next at that test */
   double zx0;
   double zy0;
   double zinv;
@@ -95,7 +98,7 @@ static size_t tobj_tess_dp_bytes(uint32_t n) {
 
 static size_t tobj_tess_z_bytes(uint32_t n) {
   if (n < TOBJ_TESS_Z_MIN) return 0;
-  return 3u * tobj_tess_align((size_t)n * sizeof(uint32_t), 16);
+  return 6u * tobj_tess_align((size_t)n * sizeof(uint32_t), 16);
 }
 
 /* Monotone in n, so a buffer sized for the largest face of a mesh enables
@@ -136,6 +139,9 @@ static int tobj_tess_work_bind(tobj_tess_work *w, void *scratch, size_t size,
   w->zk = NULL;
   w->zn = NULL;
   w->zp = NULL;
+  w->eb = NULL;
+  w->ebp = NULL;
+  w->ebn = NULL;
   size_t zb = tobj_tess_z_bytes(n);
   if (zb != 0 && size >= tobj_tess_scratch_size(n) + dpb + zb) {
     size_t q = tobj_tess_align(sn * sizeof(uint32_t), 16);
@@ -144,6 +150,12 @@ static int tobj_tess_work_bind(tobj_tess_work *w, void *scratch, size_t size,
     w->zn = (uint32_t *)(base + off);
     off += q;
     w->zp = (uint32_t *)(base + off);
+    off += q;
+    w->eb = (uint32_t *)(base + off);
+    off += q;
+    w->ebp = (uint32_t *)(base + off);
+    off += q;
+    w->ebn = (uint32_t *)(base + off);
   }
   return 1;
 }
@@ -420,6 +432,7 @@ static void tobj_tess_z_build(tobj_tess_work *w, uint32_t n) {
   for (uint32_t i = 0; i < n; i++) {
     w->zk[i] = tobj_tess_zkey(w, w->p2d[2 * i], w->p2d[2 * i + 1]);
     ord[i] = i;
+    w->eb[i] = TOBJ_TESS_Z_NONE;
   }
   for (uint32_t i = n / 2u; i > 0; i--) tobj_tess_z_sift(w->zk, ord, i - 1u, n);
   for (uint32_t m = n; m > 1; m--) {
@@ -460,10 +473,29 @@ static int tobj_tess_ear_blocks(tobj_tess_work *w, uint32_t r, uint32_t prev,
   return tobj_in_tri_closed(pr, pp, tobj_tess_pt(w, cur), pn, ws);
 }
 
+static void tobj_tess_eb_set(tobj_tess_work *w, uint32_t cur, uint32_t r) {
+  w->eb[cur] = r;
+  w->ebp[cur] = w->prv[cur];
+  w->ebn[cur] = w->nxt[cur];
+}
+
+/* The blocker found by cur's last failed test still blocks: cur has the
+ * same neighbours (so the same triangle), and the blocker is still in the
+ * ring (a removed corner is never again its old prev's next) and still
+ * reflex. The full test would then fail too, so it can be skipped. */
+static int tobj_tess_eb_holds(tobj_tess_work *w, uint32_t cur) {
+  uint32_t r = w->eb[cur];
+  if (r == TOBJ_TESS_Z_NONE) return 0;
+  if (w->ebp[cur] != w->prv[cur] || w->ebn[cur] != w->nxt[cur]) return 0;
+  if (w->nxt[w->prv[r]] != r) return 0;
+  return tobj_tess_is_reflex(w, r);
+}
+
 /* The exact ear test of tobj_tess_ear_kind for a strictly convex corner,
  * visiting only the live corners whose keys fall in the triangle's box. */
 static int tobj_tess_ear_z(tobj_tess_work *w, uint32_t cur, int ws) {
   uint32_t prev = w->prv[cur], next = w->nxt[cur];
+  if (tobj_tess_eb_holds(w, cur)) return 0;
   const double *pp = tobj_tess_pt(w, prev);
   const double *pc = tobj_tess_pt(w, cur);
   const double *pn = tobj_tess_pt(w, next);
@@ -484,10 +516,16 @@ static int tobj_tess_ear_z(tobj_tess_work *w, uint32_t cur, int ws) {
   uint32_t lo = tobj_tess_zkey(w, x0, y0), hi = tobj_tess_zkey(w, x1, y1);
   for (uint32_t r = w->zn[cur]; r != TOBJ_TESS_Z_NONE && w->zk[r] <= hi;
        r = w->zn[r])
-    if (tobj_tess_ear_blocks(w, r, prev, cur, next, ws, bb)) return 0;
+    if (tobj_tess_ear_blocks(w, r, prev, cur, next, ws, bb)) {
+      tobj_tess_eb_set(w, cur, r);
+      return 0;
+    }
   for (uint32_t r = w->zp[cur]; r != TOBJ_TESS_Z_NONE && w->zk[r] >= lo;
        r = w->zp[r])
-    if (tobj_tess_ear_blocks(w, r, prev, cur, next, ws, bb)) return 0;
+    if (tobj_tess_ear_blocks(w, r, prev, cur, next, ws, bb)) {
+      tobj_tess_eb_set(w, cur, r);
+      return 0;
+    }
   return 1;
 }
 
