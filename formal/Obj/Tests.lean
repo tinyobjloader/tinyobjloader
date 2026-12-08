@@ -3201,7 +3201,7 @@ theorem skipSpacePacked_refines (bytes : Block) (pos : Nat)
     (f := Gen.fid_tobj_skip_space) (fn := Gen.tobj_skip_space)
     (args := [.ptr 20 0, .ptr 20 endpoint]) (m := mem)
     (s' := { final with mem := resultMem })
-    (by rfl) (by simp [Gen.tobj_skip_space])
+    (by rfl) (by rfl)
     (by simpa [initial, Gen.tobj_skip_space, frameLocals] using hbody)
   have hdrop : packed.drop cursor = bytes.drop pos := by
     dsimp [packed, cursor, skipSpacePackedBlock]
@@ -3441,7 +3441,7 @@ theorem scanInt_setup_after_whitespace_exs (s : State) (bytes output : Block)
       rw [← hmem] at hbody'
       simpa [hro] using hbody'
     have hparams : Gen.tobj_skip_space.params.length = 2 := by
-      simp [Gen.tobj_skip_space]
+      rfl
     exact ExS.call hargs (by rfl) hparams hbody (Or.inl rfl)
   have hloadPtr : load (scanIntSuccessPackedMem bytes output (pos + spaces))
       .ptr (.ptr 20 0) = .ok (.ptr 20 (8 + pos + spaces)) := by
@@ -6063,7 +6063,7 @@ theorem scanInt_loneSign_fails (spaces output : Block) (sign : UInt8)
     (f := Gen.fid_tobj_scan_int) (fn := Gen.tobj_scan_int)
     (args := [.ptr 20 0, .ptr 20 endpoint, .ptr 21 0]) (m := initialMem)
     (v := some (.int IntTy.u8 0)) (s' := afterFailure)
-    (hf := by rfl) (hlen := by simp [Gen.tobj_scan_int])
+    (hf := by rfl) (hlen := by rfl)
     (by simpa [initial, Gen.tobj_scan_int] using hbody)
   refine ⟨K, (fun n hn => ?_), ?_⟩
   have hresult := hcall n hn
@@ -6311,7 +6311,7 @@ theorem scanInt_signDelimiter_fails (spaces output tail : Block)
     (f := Gen.fid_tobj_scan_int) (fn := Gen.tobj_scan_int)
     (args := [.ptr 20 0, .ptr 20 endpoint, .ptr 21 0]) (m := initialMem)
     (v := some (.int IntTy.u8 0)) (s' := afterSign)
-    (hf := by rfl) (hlen := by simp [Gen.tobj_scan_int])
+    (hf := by rfl) (hlen := by rfl)
     (by simpa [initial, Gen.tobj_scan_int] using hbody)
   refine ⟨K, (fun n hn => ?_), ?_⟩
   have hresult := hcall n hn
@@ -7464,7 +7464,7 @@ theorem scanInt_signDelimiter_fails_at (bytes output : Block) (pos : Nat) (sign 
     (f := Gen.fid_tobj_scan_int) (fn := Gen.tobj_scan_int)
     (args := [.ptr 20 0, .ptr 20 endpoint, .ptr 21 0]) (m := initialMem)
     (v := some (.int IntTy.u8 0)) (s' := afterSign)
-    (hf := by rfl) (hlen := by simp [Gen.tobj_scan_int])
+    (hf := by rfl) (hlen := by rfl)
     (by simpa [initial, Gen.tobj_scan_int] using hbody)
   refine ⟨K, fun n hn => ?_⟩
   have hresult := hcall n hn
@@ -7626,7 +7626,7 @@ theorem scanInt_loneSign_fails_at (bytes output : Block) (pos : Nat) (sign : UIn
     (f := Gen.fid_tobj_scan_int) (fn := Gen.tobj_scan_int)
     (args := [.ptr 20 0, .ptr 20 endpoint, .ptr 21 0]) (m := initialMem)
     (v := some (.int IntTy.u8 0)) (s' := afterFailure)
-    (hf := by rfl) (hlen := by simp [Gen.tobj_scan_int])
+    (hf := by rfl) (hlen := by rfl)
     (by simpa [initial, Gen.tobj_scan_int] using hbody)
   refine ⟨K, fun n hn => ?_⟩
   have hresult := hcall n hn
