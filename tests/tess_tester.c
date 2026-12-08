@@ -653,7 +653,35 @@ static void test_quad_exact_thin(void) {
   TEST_CHECK_(has13 == 2, "both triangles use diagonal 1-3");
 }
 
+static void test_quality_dispatch(void) {
+  const double p[] = {0, 0, 0, 2, 0, 0, 3, 1, 0, 3, 3, 0, 1, 4, 0, -1, 2, 0};
+  const uint32_t fan[] = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5};
+  uint32_t baseline[12];
+  tobj_tess_desc_d d = {0};
+  tobj_tess_result r;
+  d.points = p;
+  d.n = 6;
+  d.out_indices = g_out;
+  d.out_cap = 12;
+  d.scratch = g_scratch;
+  d.scratch_size = tobj_tess_scratch_size_dp(d.n);
+  TEST_CHECK(tobj_tess_polygon_d(&d, &r) == TOBJ_TESS_OK);
+  memcpy(baseline, g_out, sizeof baseline);
+  for (uint32_t q = TOBJ_TESS_QUALITY_SHAPE; q <= TOBJ_TESS_QUALITY_QUAD; ++q) {
+    d.quality = q;
+    d.flags = 0;
+    d.scratch_size = tobj_tess_scratch_size_dp(d.n);
+    TEST_CHECK(tobj_tess_polygon_d(&d, &r) == TOBJ_TESS_OK);
+    TEST_CHECK(memcmp(baseline, g_out, sizeof baseline) == 0);
+    d.flags = TOBJ_TESS_FLAG_ASSUME_CONVEX;
+    d.scratch_size = sizeof g_scratch;
+    TEST_CHECK(tobj_tess_polygon_d(&d, &r) == TOBJ_TESS_OK);
+    TEST_CHECK(memcmp(fan, g_out, sizeof fan) == 0);
+  }
+}
+
 TEST_LIST = {
+    {"quality_dispatch", test_quality_dispatch},
     {"n_too_small", test_n_too_small},
     {"triangle", test_triangle},
     {"square", test_square},

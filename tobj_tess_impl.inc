@@ -579,6 +579,10 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
 
   TOBJ_TESS_T(tobj_tess_project)(desc->points, n, desc->normal, desc->flags, w);
 
+  uint32_t quality = desc->quality;
+  if (desc->scratch_size < tobj_tess_scratch_size_quality(n))
+    quality = TOBJ_TESS_QUALITY_DEFAULT;
+
   tobj_tess_status status;
   uint32_t k = 0;
 
@@ -631,22 +635,23 @@ static tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon_core)(
       tobj_tess_emit(out, &k, 1, 2, 3);
     }
   } else if (TOBJ_TESS_T(tobj_tess_try_dp)(desc->points, w, n, out,
-                                           desc->flags, desc->quality)) {
+                                           desc->flags, quality)) {
     status = TOBJ_TESS_OK;
   } else {
     status = tobj_tess_run2d(w, n, out, desc->flags);
-    if (status == TOBJ_TESS_OK)
-      TOBJ_TESS_T(tobj_tess_balance)(w, n, out, desc->quality);
+    if (status == TOBJ_TESS_OK &&
+        !(desc->flags & (TOBJ_TESS_FLAG_FORCE_FAN | TOBJ_TESS_FLAG_ASSUME_CONVEX)))
+      TOBJ_TESS_T(tobj_tess_balance)(w, n, out, quality);
   }
   if (desc->out_pair)
     for (uint32_t t = 0; t < tri; t++) desc->out_pair[t] = 0;
-  if ((desc->quality == TOBJ_TESS_QUALITY_SHAPE ||
-       desc->quality == TOBJ_TESS_QUALITY_AREA ||
-       desc->quality == TOBJ_TESS_QUALITY_QUAD) && n >= 4u &&
+  if ((quality == TOBJ_TESS_QUALITY_SHAPE ||
+       quality == TOBJ_TESS_QUALITY_AREA ||
+       quality == TOBJ_TESS_QUALITY_QUAD) && n >= 4u &&
       status == TOBJ_TESS_OK &&
       !(desc->flags & (TOBJ_TESS_FLAG_FORCE_FAN | TOBJ_TESS_FLAG_ASSUME_CONVEX)) &&
       desc->scratch_size >= tobj_tess_scratch_size_quality(n))
-    TOBJ_TESS_T(tobj_tess_improve)(desc->points, w, n, out, desc->quality,
+    TOBJ_TESS_T(tobj_tess_improve)(desc->points, w, n, out, quality,
                                    sb + tobj_tess_scratch_size_dp(n),
                                    desc->out_pair);
 
@@ -732,6 +737,10 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
     return TOBJ_TESS_OOM;
   }
 
+  uint32_t quality = desc->quality;
+  if (scratch_have < tobj_tess_scratch_size_quality(n))
+    quality = TOBJ_TESS_QUALITY_DEFAULT;
+
   tobj_tess_work w;
   tobj_tess_work_bind(&w, scratch, scratch_have, n);
 
@@ -789,22 +798,23 @@ tobj_tess_status TOBJ_TESS_T(tobj_tess_polygon)(
       tobj_tess_emit(out, &k, 1, 2, 3);
     }
   } else if (TOBJ_TESS_T(tobj_tess_try_dp)(desc->points, &w, n, out,
-                                           desc->flags, desc->quality)) {
+                                           desc->flags, quality)) {
     status = TOBJ_TESS_OK;
   } else {
     status = tobj_tess_run2d(&w, n, out, desc->flags);
-    if (status == TOBJ_TESS_OK)
-      TOBJ_TESS_T(tobj_tess_balance)(&w, n, out, desc->quality);
+    if (status == TOBJ_TESS_OK &&
+        !(desc->flags & (TOBJ_TESS_FLAG_FORCE_FAN | TOBJ_TESS_FLAG_ASSUME_CONVEX)))
+      TOBJ_TESS_T(tobj_tess_balance)(&w, n, out, quality);
   }
   if (desc->out_pair)
     for (uint32_t t = 0; t < tri; t++) desc->out_pair[t] = 0;
-  if ((desc->quality == TOBJ_TESS_QUALITY_SHAPE ||
-       desc->quality == TOBJ_TESS_QUALITY_AREA ||
-       desc->quality == TOBJ_TESS_QUALITY_QUAD) && n >= 4u &&
+  if ((quality == TOBJ_TESS_QUALITY_SHAPE ||
+       quality == TOBJ_TESS_QUALITY_AREA ||
+       quality == TOBJ_TESS_QUALITY_QUAD) && n >= 4u &&
       status == TOBJ_TESS_OK &&
       !(desc->flags & (TOBJ_TESS_FLAG_FORCE_FAN | TOBJ_TESS_FLAG_ASSUME_CONVEX)) &&
       scratch_have >= tobj_tess_scratch_size_quality(n))
-    TOBJ_TESS_T(tobj_tess_improve)(desc->points, &w, n, out, desc->quality,
+    TOBJ_TESS_T(tobj_tess_improve)(desc->points, &w, n, out, quality,
                                    (unsigned char *)scratch +
                                        tobj_tess_scratch_size_dp(n),
                                    desc->out_pair);

@@ -150,6 +150,8 @@ FUNCTIONS = [
     "tobj_tess_pair_quad_d",
     "tobj_tess_pair_f",
     "tobj_tess_pair_d",
+    "tobj_tess_balance_f",
+    "tobj_tess_balance_d",
 ]
 
 # String literals live in one read-only block at this index.
