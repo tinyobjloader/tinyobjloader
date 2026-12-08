@@ -18,6 +18,7 @@ sh tools/orientdiff.sh
 sh tools/dpdiff.sh 4000
 sh tools/walkdiff.sh 5000
 sh tools/incircdiff.sh
+sh tools/qualitydiff.sh 1500
 
 
 if grep -R -n -w -E 'sorry|admit' Obj --include='*.lean'; then

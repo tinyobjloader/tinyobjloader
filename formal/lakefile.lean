@@ -45,3 +45,7 @@ lean_exe «walkdiff» where
 /-- Exact incircle-sign oracle for `tools/incircdiff.sh`. -/
 lean_exe «incircsign» where
   root := `IncircSignProbe
+
+/-- Exact checks of the C quality output for `tools/qualitydiff.sh`. -/
+lean_exe «qualitycheck» where
+  root := `QualityCheck
