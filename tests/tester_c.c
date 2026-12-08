@@ -238,6 +238,51 @@ static void test_tess_flags(void) {
   TEST_CHECK_(!fan[0], "default output is not all fans");
 }
 
+/* tess_quality reaches both loader paths (the batch core and, with
+ * parse_freeform, the per-face builder) with identical results; QUAD pairs
+ * share their diagonal and face_quad_pair exists only for QUAD. */
+static void test_tess_quality(void) {
+  static const uint32_t qs[4] = {0u, TOBJ_TESS_QUALITY_SHAPE,
+                                 TOBJ_TESS_QUALITY_AREA, TOBJ_TESS_QUALITY_QUAD};
+  size_t nidx0 = 0;
+  for (int qi = 0; qi < 4; qi++) {
+    tobj_scene_d sc[2];
+    for (int path = 0; path < 2; path++) {
+      tobj_load_config cfg = tobj_default_config();
+      cfg.tess_quality = qs[qi];
+      cfg.parse_freeform = path == 1;
+      TEST_CHECK(tobj_load_obj_from_file_d(&sc[path], "tess/fixtures/gen-lattice.obj",
+                                           &cfg, NULL) == TOBJ_OK);
+    }
+    const tobj_mesh_d *m0 = &sc[0].shapes[0].mesh, *m1 = &sc[1].shapes[0].mesh;
+    TEST_CHECK(m0->num_indices == m1->num_indices);
+    TEST_CHECK(memcmp(m0->indices, m1->indices,
+                      m0->num_indices * sizeof(tobj_index)) == 0);
+    if (qi == 0) nidx0 = m0->num_indices;
+    TEST_CHECK(m0->num_indices == nidx0);
+    if (qs[qi] != TOBJ_TESS_QUALITY_QUAD) {
+      TEST_CHECK(m0->face_quad_pair == NULL && m1->face_quad_pair == NULL);
+    } else {
+      TEST_CHECK(m0->face_quad_pair != NULL && m1->face_quad_pair != NULL);
+      size_t pairs = 0;
+      for (size_t f = 0; f < m0->num_faces; f++) {
+        TEST_CHECK(m0->face_quad_pair[f] == m1->face_quad_pair[f]);
+        if (!m0->face_quad_pair[f]) continue;
+        TEST_CHECK(f + 1 < m0->num_faces);
+        const tobj_index *a = m0->indices + 3 * f, *b = a + 3;
+        TEST_CHECK(a[1].vertex_index == b[2].vertex_index &&
+                   a[2].vertex_index == b[1].vertex_index);
+        pairs++;
+        f++;
+      }
+      TEST_CHECK_(pairs * 2 > m0->num_faces * 3 / 4, "%zu pairs of %zu triangles",
+                  pairs, m0->num_faces);
+    }
+    tobj_scene_free_d(&sc[0]);
+    tobj_scene_free_d(&sc[1]);
+  }
+}
+
 static void test_no_triangulation(void) {
   tobj_scene_f sc;
   const char *obj = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n";
@@ -543,6 +588,7 @@ TEST_LIST = {
     {"quad_triangulation", test_quad_triangulation},
     {"no_triangulation", test_no_triangulation},
     {"tess_flags", test_tess_flags},
+    {"tess_quality", test_tess_quality},
     {"negative_relative_index", test_negative_relative_index},
     {"bom_and_crlf", test_bom_and_crlf},
     {"vertex_colors", test_vertex_colors},

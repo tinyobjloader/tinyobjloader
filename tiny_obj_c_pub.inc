@@ -133,6 +133,10 @@ typedef struct TOBJ_T(tobj_mesh) {
   int *material_ids;                 /* per face */
   unsigned int *smoothing_group_ids; /* per face; 0 = off */
   size_t num_faces;
+  /* per face, only with tess_quality == TOBJ_TESS_QUALITY_QUAD (else NULL):
+   * 1 = this triangle and the next face form a convex quad, sharing the
+   * diagonal (corners 1,2 of this face are corners 2,1 of the next) */
+  unsigned char *face_quad_pair;
   TOBJ_T(tobj_tag) * tags; /* well-formed `t` lines, parsed generically */
   size_t num_tags;
   /* `t` lines verbatim, in file order (subdivision tags: see tobj_subd.h) */

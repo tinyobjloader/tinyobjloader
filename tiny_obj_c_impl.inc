@@ -22,6 +22,7 @@ typedef struct TOBJ_T(tobj_builder) {
 
   bool triangulate;
   uint32_t tess_flags;
+  uint32_t tess_quality;
 
   /* attrib temp vectors (reals / structs) */
   tobj_vec av;   /* vertices xyz */
@@ -49,6 +50,7 @@ typedef struct TOBJ_T(tobj_builder) {
   tobj_vec m_fv;     /* unsigned face-vertex counts */
   tobj_vec m_mid;    /* int material ids */
   tobj_vec m_sg;     /* unsigned smoothing ids */
+  tobj_vec m_qp;     /* uint8 quad-pair flags (tess_quality QUAD only) */
   tobj_vec l_idx;    /* tobj_index */
   tobj_vec l_cnt;    /* int per-line counts */
   tobj_vec p_idx;    /* tobj_index */
@@ -61,6 +63,7 @@ typedef struct TOBJ_T(tobj_builder) {
   tobj_vec ringpos;  /* TOBJ_REAL */
   tobj_vec tris;     /* uint32_t */
   tobj_vec tscratch; /* uint8_t */
+  tobj_vec qpair;    /* uint8_t per-face pair flags */
 
   /* free-form geometry (only used when cfg->parse_freeform) */
   tobj_vec ff_vp;      /* reals (global parameter vertices) */
@@ -312,6 +315,11 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
     if (!mid_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
     bool sg_ok = tobj_vec_append(&b->m_sg, &b->cur_smooth, 1, b->alloc);
     if (!sg_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    if (b->tess_quality == TOBJ_TESS_QUALITY_QUAD) {
+      uint8_t z = 0;
+      if (!tobj_vec_append(&b->m_qp, &z, 1, b->alloc))
+        return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    }
     b->cur_has_prims = true;
     return true;
   }
@@ -345,9 +353,13 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
       rp[3 * k + 1] = vsrc[3 * vi + 1];
       rp[3 * k + 2] = vsrc[3 * vi + 2];
     }
-    size_t need_scratch = tobj_tess_scratch_size_dp((uint32_t)arity);
+    size_t need_scratch = b->tess_quality
+                              ? tobj_tess_scratch_size_quality((uint32_t)arity)
+                              : tobj_tess_scratch_size_dp((uint32_t)arity);
     bool scratch_ok = tobj_vec_reserve(&b->tscratch, need_scratch, b->alloc);
     if (!scratch_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    bool qp_ok = tobj_vec_reserve(&b->qpair, ntri, b->alloc);
+    if (!qp_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
 
     TOBJ_T(tobj_tess_desc) desc;
     tobj_memset(&desc, 0, sizeof desc);
@@ -358,6 +370,8 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
     desc.scratch = b->tscratch.data;
     desc.scratch_size = need_scratch;
     desc.flags = b->tess_flags & ~(uint32_t)TOBJ_TESS_FLAG_NORMAL_GIVEN;
+    desc.quality = b->tess_quality;
+    desc.out_pair = (uint8_t *)b->qpair.data;
     tobj_tess_result res;
     TOBJ_T(tobj_tess_polygon)(&desc, &res);
     ntri = res.num_triangles;
@@ -365,10 +379,13 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
       TOBJ_T(b_warn)(b, "tinyobjc: degenerate polygon triangulated best-effort\n");
   } else {
     TOBJ_T(b_warn)(b, "tinyobjc: face with invalid vertex index; fan fallback\n");
+    bool qp_ok = tobj_vec_reserve(&b->qpair, ntri, b->alloc);
+    if (!qp_ok) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
     for (uint32_t t = 0; t < ntri; t++) {
       tri[3 * t + 0] = 0;
       tri[3 * t + 1] = t + 1;
       tri[3 * t + 2] = t + 2;
+      ((uint8_t *)b->qpair.data)[t] = 0;
     }
   }
 
@@ -393,6 +410,10 @@ static bool TOBJ_T(emit_face)(TOBJ_T(tobj_builder) * b, size_t arity) {
     if (!mid_ok2) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
     bool sg_ok2 = tobj_vec_append(&b->m_sg, &b->cur_smooth, 1, b->alloc);
     if (!sg_ok2) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    if (b->tess_quality == TOBJ_TESS_QUALITY_QUAD) {
+      bool qp2 = tobj_vec_append(&b->m_qp, (uint8_t *)b->qpair.data + t, 1, b->alloc);
+      if (!qp2) return TOBJ_T(b_fail)(b, TOBJ_ERR_ALLOC);
+    }
   }
   b->cur_has_prims = true;
   return true;
@@ -516,6 +537,11 @@ static bool TOBJ_T(finalize_shape)(TOBJ_T(tobj_builder) * b) {
   sh.mesh.num_faces = nf;
   TOBJ_FIN(sh.mesh.material_ids, nf, b->m_mid, int);
   TOBJ_FIN(sh.mesh.smoothing_group_ids, nf, b->m_sg, unsigned);
+  if (b->m_qp.count) {
+    size_t nqp;
+    TOBJ_FIN(sh.mesh.face_quad_pair, nqp, b->m_qp, unsigned char);
+    (void)nqp;
+  }
 
   TOBJ_FIN(sh.lines.indices, sh.lines.num_indices, b->l_idx, tobj_index);
   TOBJ_FIN(sh.lines.num_line_vertices, sh.lines.num_lines, b->l_cnt, int);
@@ -1409,6 +1435,8 @@ static void TOBJ_T(builder_init)(TOBJ_T(tobj_builder) * b) {
   tobj_vec_init(&b->m_fv, sizeof(unsigned));
   tobj_vec_init(&b->m_mid, sizeof(int));
   tobj_vec_init(&b->m_sg, sizeof(unsigned));
+  tobj_vec_init(&b->m_qp, 1);
+  tobj_vec_init(&b->qpair, 1);
   tobj_vec_init(&b->l_idx, sizeof(tobj_index));
   tobj_vec_init(&b->l_cnt, sizeof(int));
   tobj_vec_init(&b->p_idx, sizeof(tobj_index));
@@ -1452,6 +1480,8 @@ static void TOBJ_T(builder_dispose)(TOBJ_T(tobj_builder) * b) {
   tobj_vec_free(&b->m_fv, a);
   tobj_vec_free(&b->m_mid, a);
   tobj_vec_free(&b->m_sg, a);
+  tobj_vec_free(&b->m_qp, a);
+  tobj_vec_free(&b->qpair, a);
   tobj_vec_free(&b->l_idx, a);
   tobj_vec_free(&b->l_cnt, a);
   tobj_vec_free(&b->p_idx, a);
@@ -1786,9 +1816,9 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
   tobj_core_state cs = {0, 0, 0, 0, 0, 0, 0};
   void *rec_p = NULL, *fc_p = NULL, *far_p = NULL, *fok_p = NULL, *ring_p = NULL,
        *tscratch = NULL, *ftri_p = NULL, *tri_p = NULL, *ntri_p = NULL,
-       *fstat_p = NULL, *ftoff_p = NULL;
+       *fstat_p = NULL, *ftoff_p = NULL, *qp_p = NULL;
   size_t rec_c = 0, fc_c = 0, far_c = 0, fok_c = 0, ring_c = 0, tscratch_size = 0,
-         ftri_c = 0, tri_c = 0, ntri_c = 0, fstat_c = 0, ftoff_c = 0;
+         ftri_c = 0, tri_c = 0, ntri_c = 0, fstat_c = 0, ftoff_c = 0, qp_c = 0;
   tobj_vec ev_id, swv, jwv;
   tobj_vec_init(&ev_id, sizeof(int));
   tobj_vec_init(&swv, sizeof(TOBJ_T(core_sw)));
@@ -1886,7 +1916,7 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
     }
     tobj_index *fc = NULL;
     uint32_t *tri = NULL, *ntri = NULL;
-    uint8_t *fstat = NULL;
+    uint8_t *fstat = NULL, *qp = NULL;
     size_t *f_toff = NULL;
     if (nf) {
       fc = (tobj_index *)TOBJ_T(core_scratch)(&fc_p, &fc_c, nfc * sizeof(tobj_index), a);
@@ -1896,7 +1926,8 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
       tobj_core_face_input(rec, nrec, &fc[0].vertex_index, f_arity, f_posok);
       if (b->triangulate) {
         TOBJ_REAL *ring = (TOBJ_REAL *)TOBJ_T(core_scratch)(&ring_p, &ring_c, 3 * ma * sizeof(TOBJ_REAL), a);
-        size_t tss = tobj_tess_scratch_size_dp((uint32_t)ma);
+        size_t tss = b->tess_quality ? tobj_tess_scratch_size_quality((uint32_t)ma)
+                                     : tobj_tess_scratch_size_dp((uint32_t)ma);
         void *ts = TOBJ_T(core_scratch)(&tscratch, &tscratch_size, tss, a);
         uint32_t *ftri = (uint32_t *)TOBJ_T(core_scratch)(&ftri_p, &ftri_c, 3 * ma * sizeof(uint32_t), a);
         tri = (uint32_t *)TOBJ_T(core_scratch)(&tri_p, &tri_c, tri_cap * sizeof(uint32_t), a);
@@ -1904,13 +1935,17 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
         fstat = (uint8_t *)TOBJ_T(core_scratch)(&fstat_p, &fstat_c, nf, a);
         f_toff = (size_t *)TOBJ_T(core_scratch)(&ftoff_p, &ftoff_c, nf * sizeof(size_t), a);
         if (!ring || !ts || !ftri || !tri || !ntri || !fstat || !f_toff) goto fail_alloc;
+        if (b->tess_quality == TOBJ_TESS_QUALITY_QUAD) {
+          qp = (uint8_t *)TOBJ_T(core_scratch)(&qp_p, &qp_c, tri_cap / 3u + 1u, a);
+          if (!qp) goto fail_alloc;
+        }
         tobj_memset(ring, 0, 3 * ma * sizeof(TOBJ_REAL)); /* ring cells start finite */
         size_t used = 0;
-        if (TOBJ_T(tobj_tess_faces_flags)((const TOBJ_REAL *)b->av.data, b->av.count / 3,
-                                          &fc[0].vertex_index, sizeof(tobj_index) / sizeof(int),
-                                          f_arity, f_posok, nf, ring, 3 * ma, ts, tss, ftri,
-                                          tri, tri_cap, ntri, fstat, &used,
-                                          b->tess_flags) != 0) {
+        if (TOBJ_T(tobj_tess_faces_quality)((const TOBJ_REAL *)b->av.data, b->av.count / 3,
+                                            &fc[0].vertex_index, sizeof(tobj_index) / sizeof(int),
+                                            f_arity, f_posok, nf, ring, 3 * ma, ts, tss, ftri,
+                                            tri, tri_cap, ntri, fstat, &used,
+                                            b->tess_flags, b->tess_quality, qp) != 0) {
           TOBJ_T(b_fail)(b, TOBJ_ERR_INVALID_ARG);
           goto done;
         }
@@ -1993,10 +2028,12 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
               goto done;
             }
             unsigned fv = (unsigned)tobj_size_to_int(n);
+            uint8_t z = 0;
             if (!tobj_vec_append(&b->m_idx, cs_, n, a) ||
                 !tobj_vec_append(&b->m_fv, &fv, 1, a) ||
                 !tobj_vec_append(&b->m_mid, &mid, 1, a) ||
-                !tobj_vec_append(&b->m_sg, &sgid, 1, a))
+                !tobj_vec_append(&b->m_sg, &sgid, 1, a) ||
+                (qp && !tobj_vec_append(&b->m_qp, &z, 1, a)))
               goto fail_alloc;
           } else {
             if (fstat[f] == TOBJ_TESS_FACE_FAN)
@@ -2020,7 +2057,8 @@ static void TOBJ_T(load_core)(TOBJ_T(tobj_builder) * b, const uint8_t *buf,
               unsigned fv = 3;
               if (!tobj_vec_append(&b->m_fv, &fv, 1, a) ||
                   !tobj_vec_append(&b->m_mid, &mid, 1, a) ||
-                  !tobj_vec_append(&b->m_sg, &sgid, 1, a))
+                  !tobj_vec_append(&b->m_sg, &sgid, 1, a) ||
+                  (qp && !tobj_vec_append(&b->m_qp, qp + f_toff[f] / 3u + t, 1, a)))
                 goto fail_alloc;
             }
           }
@@ -2111,6 +2149,7 @@ done:
   tobj_free(a, ntri_p, ntri_c);
   tobj_free(a, fstat_p, fstat_c);
   tobj_free(a, ftoff_p, ftoff_c);
+  tobj_free(a, qp_p, qp_c);
   tobj_vec_free(&ev_id, a);
   tobj_vec_free(&swv, a);
   tobj_vec_free(&jwv, a);
@@ -2162,6 +2201,7 @@ static tobj_result TOBJ_T(load_obj_mem)(
   b.err = TOBJ_OK;
   b.triangulate = cfg->triangulate;
   b.tess_flags = cfg->tess_flags;
+  b.tess_quality = cfg->tess_quality;
   b.cur_material = -1;
   b.cur_smooth = 0;
   b.cur_name = NULL;
