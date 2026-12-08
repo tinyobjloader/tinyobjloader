@@ -94,7 +94,7 @@ llvm-fuzz:
 
 # Run all configurations so CI covers the default, feature-enabled, and
 # fast_float-disabled code paths.
-check: check_default check_features check_nofastfloat check_c check_phys
+check: check_default check_features check_nofastfloat check_c check_phys check_refine
 
 check_default: tester
 	./tester
@@ -192,6 +192,15 @@ check_phys:
 	"$$tmp/phys_test"
 
 .PHONY: check_phys_import
+# Face refinement sidecar (tobj_refine): interior lattice points, shared
+# boundary splits, watertightness, attribute interpolation, random faces.
+refine_tester: refine_tester.c ../tobj_refine.c ../tobj_refine.h ../tiny_obj_c.c ../tobj_tess.c
+	$(CC) -std=c11 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+	  -o refine_tester refine_tester.c ../tiny_obj_c.c ../tobj_tess.c ../tobj_refine.c -lm
+
+check_refine: refine_tester
+	./refine_tester
+
 check_phys_import:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	$(CC) -std=c11 -O2 -o "$$tmp/phys_test" \

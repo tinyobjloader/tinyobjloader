@@ -16,6 +16,8 @@ and a change usually belongs in one of them, not all.
 - `tobj_mtlx`, `tobj_subd`, `tobj_skel`, `tobj_write` — C11 sidecar support for
   MaterialX-in-MTL, subdivision tags, skeletons/skinning and canonical `.obj`
   writing.
+- `tobj_refine.{c,h}` — hosted C11 sidecar that remeshes faces with new
+  vertices toward equal-area / well-shaped triangles (`doc/refine.md`).
 - `web/` — WebAssembly build of the C11 loader + the `tinyobj` npm package.
 - `python/` — CPython binding (`tinyobjloader` on PyPI): a C11 extension
   (`python/src/tobj_python.c` + two per-precision `.inc` files) plus the
@@ -66,6 +68,7 @@ cmake --build build -j
 cd tests && make check            # default, features, nofastfloat, C suites
 cd tests && make check_c          # C11 loader + tessellation only
 cd tests && make check_mtlx       # / check_subd / check_skel for sidecars
+cd tests && make check_refine     # tobj_refine (also part of make check)
 ```
 
 `tests/Makefile` is the source of truth for how the C/C++ tests are compiled
