@@ -49,6 +49,17 @@ class Obj:
         self.nv += len(pts)
         self.lines.append("f " + " ".join(str(i) for i in idx))
 
+    def face3(self, pts, comment=None, spec=None):
+        if comment:
+            self.lines.append("# " + comment)
+        if spec:
+            self.lines.append("# tess: " + spec)
+        for x, y, z in pts:
+            self.lines.append("v %s %s %s" % (num(x), num(y), num(z)))
+        idx = range(self.nv + 1, self.nv + len(pts) + 1)
+        self.nv += len(pts)
+        self.lines.append("f " + " ".join(str(i) for i in idx))
+
     def text(self):
         return "\n".join(self.lines) + "\n"
 
@@ -136,6 +147,43 @@ def holes_simple(k):
         pts += [(x0, 0)] + walk(x0, 0) + [(x0, 0)]
     pts += [(s, 0), (s, s), (0, s)]
     return dedupe_adjacent(pts)
+
+
+def strip(k, h=1):
+    """k x h lattice rectangle with every boundary lattice point a corner."""
+    return ([(x, 0) for x in range(k)] + [(k, y) for y in range(h)] +
+            [(x, h) for x in range(k, 0, -1)] + [(0, y) for y in range(h, 0, -1)])
+
+
+def lattice_outline(cells):
+    """Boundary of a union of unit cells, walked counterclockwise with every
+    lattice point on it kept as a corner (collinear runs included)."""
+    cells = set(cells)
+    edges = {}
+    for (cx, cy) in cells:
+        for a, b, nb in (((cx, cy), (cx + 1, cy), (cx, cy - 1)),
+                         ((cx + 1, cy), (cx + 1, cy + 1), (cx + 1, cy)),
+                         ((cx + 1, cy + 1), (cx, cy + 1), (cx, cy + 1)),
+                         ((cx, cy + 1), (cx, cy), (cx - 1, cy))):
+            if nb not in cells:
+                edges[a] = b
+    start = min(edges, key=lambda p: (p[1], p[0]))
+    ring, p = [start], edges[start]
+    while p != start:
+        ring.append(p)
+        p = edges[p]
+    assert len(ring) == len(edges), "outline must be one ring"
+    return ring
+
+
+def ellipse3(n, a, b, tilt):
+    """n-gon on an a x b ellipse lying in a tilted plane z = tilt * (x + y)."""
+    out = []
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        x, y = a * math.cos(t), b * math.sin(t)
+        out.append((x, y, tilt * (x + y)))
+    return out
 
 
 def dedupe_adjacent(pts):
@@ -329,6 +377,35 @@ def build():
         p = near_circle(n, rng)
         o.face(p, "%d corners" % n, z=n)
     files["gen-nearcircle.obj"] = o
+
+    o = Obj("Long lattice strips with every boundary point a corner: the default\n"
+            "fan/ear output is all slivers; quality objectives should reach\n"
+            "unit-sized triangles that pair into unit squares.",
+            "expect=ok check=valid")
+    for k, h in ((8, 1), (64, 1), (40, 3)):
+        p = strip(k, h)
+        o.face(p, "%d x %d strip, %d corners" % (k, h, len(p)), z=k)
+    files["gen-strip.obj"] = o
+
+    o = Obj("Lattice outlines (L, comb, ring of cells) with every boundary point a\n"
+            "corner: the QUAD objective's target.",
+            "expect=ok check=valid")
+    shapes = {
+        "L": [(x, y) for x in range(6) for y in range(6) if x < 2 or y < 2],
+        "comb": [(x, y) for x in range(9) for y in range(5) if y == 0 or x % 2 == 0],
+        "U": [(x, y) for x in range(7) for y in range(7) if y < 2 or x < 2 or x > 4],
+    }
+    for name in ("L", "comb", "U"):
+        p = lattice_outline(shapes[name])
+        o.face(p, "%s, %d corners" % (name, len(p)), z=len(p))
+    files["gen-lattice.obj"] = o
+
+    o = Obj("Ellipses in a tilted plane (the 3D Delaunay criterion; the default\n"
+            "fan is all slivers).",
+            "expect=ok check=valid")
+    for n, a, b in ((12, 3.0, 1.0), (48, 4.0, 1.0), (128, 5.0, 2.0)):
+        o.face3(ellipse3(n, a, b, 0.3), "%d corners, %g x %g" % (n, a, b))
+    files["gen-ellipse.obj"] = o
 
     o = Obj("Random lattice rings, almost all self-intersecting: must not crash\n"
             "or loop, and must still emit n-2 triangles.",
