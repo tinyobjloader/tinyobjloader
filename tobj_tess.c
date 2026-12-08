@@ -359,6 +359,61 @@ static int tobj_incircle_sign(const double *a, const double *b,
   for (int i = 0; i < 4; i++)
     if (!tobj_incircle_ok(r[i][0]) || !tobj_incircle_ok(r[i][1]))
       return (det > 0.0) - (det < 0.0);
+  /* Stage B (Shewchuk): the determinant of the rounded differences,
+   * exactly (12 products). It is the true value when every difference was
+   * exact; otherwise its sign holds once it exceeds (4 + 48 eps) eps times
+   * the permanent. Differences must stay in the exact range too. */
+  double dx[6] = {adx, ady, bdx, bdy, cdx, cdy};
+  int dok = 1, dexact = 1;
+  for (int i = 0; i < 6; i++) {
+    if (!tobj_incircle_ok(dx[i])) dok = 0;
+  }
+  if (dok) {
+    double hq, tl[6];
+    for (int i = 0; i < 3; i++) {
+      tobj_two_sum(r[i][0], -d[0], &hq, &tl[2 * i]);
+      tobj_two_sum(r[i][1], -d[1], &hq, &tl[2 * i + 1]);
+    }
+    for (int i = 0; i < 6; i++)
+      if (tl[i] != 0.0) dexact = 0;
+    double f[12 * 8];
+    uint32_t fm = 0;
+    for (int i = 0; i < 3; i++) {
+      double px = dx[2 * i], py = dx[2 * i + 1];
+      double ux = dx[2 * ((i + 1) % 3)], uy = dx[2 * ((i + 1) % 3) + 1];
+      double vx = dx[2 * ((i + 2) % 3)], vy = dx[2 * ((i + 2) % 3) + 1];
+      /* lift(p) * (u x v) */
+      tobj_grow_prod4(f, &fm, px, px, ux, vy);
+      tobj_grow_prod4(f, &fm, -px, px, vx, uy);
+      tobj_grow_prod4(f, &fm, py, py, ux, vy);
+      tobj_grow_prod4(f, &fm, -py, py, vx, uy);
+    }
+    double est = 0.0;
+    for (uint32_t i = 0; i < fm; i++) est += f[i];
+    if (dexact) {
+      if (fm == 0) return 0;
+      return (f[fm - 1] > 0.0) - (f[fm - 1] < 0.0);
+    }
+    const double eps = 1.1102230246251565e-16;
+    if (tobj_dabs(est) >= (4.0 + 48.0 * eps) * eps * perm)
+      return (est > 0.0) - (est < 0.0);
+    /* Stage C (Shewchuk): first-order corrections from the difference
+     * tails, in floating point, against (10 + 96 eps) eps^2 perm +
+     * (3 + 8 eps) eps |B|. */
+    double bound = (10.0 + 96.0 * eps) * eps * eps * perm +
+                   (3.0 + 8.0 * eps) * eps * tobj_dabs(est);
+    double corr = 0.0;
+    for (int i = 0; i < 3; i++) {
+      int u = (i + 1) % 3, v = (i + 2) % 3;
+      double px = dx[2 * i], py = dx[2 * i + 1], pxt = tl[2 * i], pyt = tl[2 * i + 1];
+      double ux = dx[2 * u], uy = dx[2 * u + 1], uxt = tl[2 * u], uyt = tl[2 * u + 1];
+      double vx = dx[2 * v], vy = dx[2 * v + 1], vxt = tl[2 * v], vyt = tl[2 * v + 1];
+      corr += (px * px + py * py) * ((ux * vyt + vy * uxt) - (uy * vxt + vx * uyt)) +
+              2.0 * (px * pxt + py * pyt) * (ux * vy - uy * vx);
+    }
+    double detc = est + corr;
+    if (tobj_dabs(detc) >= bound) return (detc > 0.0) - (detc < 0.0);
+  }
   /* Leibniz expansion of the 4x4 determinant with columns x, y, x^2+y^2, 1:
    * row i takes x, row j takes y, row k takes the lift, the fourth the 1. */
   double e[24 * 2 * 8];
