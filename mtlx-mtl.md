@@ -114,7 +114,6 @@ none.
 
 - **C11** (`tiny_obj_c.h`): each `tobj_material` has
   `mtlx_lines`/`num_mtlx_lines`. The lines are verbatim and in file order.
-- **C++** (`tiny_obj_loader.h`): `material_t::mtlx_lines`.
 - **Python**: `material_t.mtlx_lines` (list of str).
 - **`tobj_mtlx.h`**:
   - `tobj_mtlx_parse` parses a whole `.mtl`.
@@ -142,7 +141,6 @@ none.
 - `tests/mtlx_roundtrip.c` checks that `tobj_mtlx_to_mtl` output parses back to
   the same document and is a fixpoint. The fuzz target
   `fuzzer/fuzz_tobj_mtlx.c` checks the same property on random input.
-- `tests/mtlx_loader_test.c` and `tests/mtlx_loader_test_cxx.cc` check that the
-  per-material lines from the C11 and C++ loaders give the same verdicts as the
-  whole-file parse.
+- `tests/mtlx_loader_test.c` checks that the per-material lines from the C11
+  loader give the same verdicts as the whole-file parse.
 - LightUSD validation: see `formal/Mtlx/README.md`.

@@ -4,7 +4,7 @@ Procedure only — nothing in this repo has been uploaded to the npm registry.
 The name `tinyobj` is unclaimed on npmjs.com, so the first publish reserves it.
 
 Everything is run from `web/`, which is the npm package root (the repository root
-is the C/C++ project and is not published).
+is the C project and is not published).
 
 Two ways to release:
 
@@ -131,7 +131,7 @@ git tag -a npm-v2.0.1 -m "tinyobj npm 2.0.1"
 git push origin npm-v2.0.1
 ```
 
-Note the `npm-` prefix: the repository's existing `v*` tags drive the C++/PyPI
+Note the `npm-` prefix: the repository's existing `v*` tags drive the PyPI
 releases (`python.yml`, `unit.yml`) and their versions do not track the npm
 package, so `npm-publish.yml` deliberately uses its own namespace.
 
@@ -200,7 +200,7 @@ is loaded relative to `dist/tinyobj.js`, so no bundler config is needed.
   version number. Use `npm deprecate tinyobj@<version> "<reason>"` instead of
   deleting.
 - Tag npm releases as `npm-v<version>`, not `v<version>`: the `v*` namespace
-  already belongs to the C++/PyPI releases.
+  already belongs to the PyPI releases.
 
 ## Troubleshooting
 

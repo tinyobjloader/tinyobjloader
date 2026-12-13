@@ -890,7 +890,7 @@ static bool tobj_core_line(tobj_core_st *st, size_t p, size_t end) {
   } else if (k == 6) {
     tobj_core_p(st, te, end);
   } else if (k == 7) {
-    if (te < end) ok = tobj_core_vw(st, te, end); /* C++: needs a blank */
+    if (te < end) ok = tobj_core_vw(st, te, end); /* historic loader: needs a blank */
   } else if (k == 8) {
     size_t ns = tobj_core_skip(b, te, end);
     size_t ne = tobj_core_rtrim(b, ns, end);

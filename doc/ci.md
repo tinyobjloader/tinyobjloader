@@ -4,7 +4,7 @@ All workflows live in `.github/workflows/`. Pull requests target `release`.
 
 | Workflow | Triggers | What it does |
 | --- | --- | --- |
-| `unit.yml` | every push and pull request, `v*` tags | `cd tests && make check`: C++ loader, C11 loader, tessellation |
+| `unit.yml` | every push and pull request, `v*` tags | `cd tests && make check`: C11 loader, tessellation, sidecars |
 | `tess.yml` | changes under `lib/tess/`, `formal/`, `tiny_obj_c*`, `tobj_*`, `CMakeLists.txt` | `lib/tess` C11 build with gcc and clang, ASan/UBSan build, tessellation proof and OBJ certificate checks (`formal/tools/check_tess_proofs.py`) |
 | `physics.yml` | changes to `tobj_phys.*`, `tools/physics/`, `tests/phys*`, `formal/Phys/` | importer fixtures (`make -C tests check_phys_import`, USD/URDF/MJCF) and the Lean model proofs plus C/Lean differential (`make -C tests check_phys_lean`); the C reader itself runs in `unit.yml` via `make check` |
 | `python.yml` | changes to the Python binding or the C sources it compiles; `v*` tags; manual | wheels, sdist, PyPI upload (see below) |

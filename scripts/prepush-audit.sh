@@ -131,7 +131,7 @@ note "     Check 1c: asset names (eyeball each; generic fixtures are fine):"
 
 # --------------------------------------------------------------------------
 # Check 2 - build artifacts. `obj/` and `bin/` are build-output DIRECTORIES
-# here; tracked .obj models live in models/ tests/ sandbox/ python/ formal/.
+# here; tracked .obj models live in models/ tests/ python/ formal/.
 # --------------------------------------------------------------------------
 hits="$(git diff --name-only "$RANGE" | grep -E \
   '^(build|build-mtlx|build-osd|web/dist|dist)/|(^|/)obj/|(^|/)bin/|/CMakeFiles/|\.(a|o|so|dylib|dll|lib|pdb|pyc|whl|ninja_deps|ninja_log)$|/CMakeCache\.txt$|/CTestTestfile\.cmake$|/(tests/)?build\.ninja$|\.make$|/node_modules/' || true)"

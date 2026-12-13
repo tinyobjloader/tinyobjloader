@@ -13,7 +13,7 @@ compiled to WebAssembly.
   straight onto Three.js `InterleavedBuffer` + `geometry.addGroup()`.
 
 The same C sources (`tiny_obj_c.c`, `tobj_tess.c`) build natively; see the root
-README for the C/C++ APIs. Only the float (`_f`) family is exposed here.
+README for the C API. Only the float (`_f`) family is exposed here.
 
 ## Install
 
@@ -32,7 +32,7 @@ npm pack --dry-run         # inspect the tarball
 Maintainers: see [PUBLISHING.md](PUBLISHING.md) for the npm release procedure
 (auth, dist-tags, verification) and
 [doc/releasing.md](https://github.com/tinyobjloader/tinyobjloader/blob/release/doc/releasing.md)
-for how it fits with the C++/PyPI release train.
+for how it fits with the PyPI release train.
 
 ## Use
 

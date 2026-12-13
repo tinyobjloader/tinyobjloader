@@ -127,5 +127,4 @@ Parsing canonical form gives back the same model. This is proved in Lean
   - `tobj_subd_dump` writes the model for differential testing.
 - **C11 loader**: `tobj_mesh.tag_lines` / `num_tag_lines` hold the mesh's `t`
   lines verbatim. `tobj_mesh.tags` holds them parsed as generic tags.
-- **C++ loader**: `mesh_t::tag_lines`, and `mesh_t::tags` as before.
 - **Python**: `mesh_t.tags`, `mesh_t.tag_lines`, and `tinyobjloader.subd(mesh)`.

@@ -24,8 +24,8 @@ tobj_scene_free_d(&scene);
 ```
 
 CMake builds it as `tinyobjloader_refine` (`TINYOBJLOADER_BUILD_REFINE_LIBRARY`,
-ON by default). `examples/refine_obj` is a small command line tool, and
-`cd tests && make check_refine` runs the tests (it is part of `make check`).
+ON by default). `cd tests && make check_refine` runs the tests (it is part of
+`make check`).
 
 ## Options
 

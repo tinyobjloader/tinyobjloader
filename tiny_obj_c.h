@@ -59,7 +59,7 @@ extern "C" {
 /* ======================================================================= */
 
 /* Result / status codes. TOBJ_OK is returned even when non-fatal warnings
- * were produced (parity with the C++ loader returning `true` plus a warn
+ * were produced (parity with the historic loader returning `true` plus a warn
  * string). Any non-zero code is a hard failure; the output object is zeroed. */
 typedef enum tobj_result {
   TOBJ_OK = 0,
@@ -157,7 +157,7 @@ typedef struct tobj_mtl_source {
 
 /* Resolve a `mtllib` name to bytes. Return TOBJ_OK and fill *out, or
  * TOBJ_ERR_NOT_FOUND (treated as a warning by the loader). Called once per
- * distinct name encountered. Replaces the C++ virtual MaterialReader. */
+ * distinct name encountered. Replaces the historic virtual MaterialReader. */
 typedef tobj_result (*tobj_material_resolver)(void *ud, const char *mtllib_name,
                                               tobj_mtl_source *out);
 

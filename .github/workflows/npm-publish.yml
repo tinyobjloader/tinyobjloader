@@ -10,7 +10,7 @@ name: Publish tinyobj to npm (staged)
 # be `npm-v<package.json version>`; that version is what gets staged.
 #
 # Release tags for this workflow are `npm-v*`, deliberately separate from the
-# `v*` tags that drive the C++/PyPI releases (see python.yml / unit.yml).
+# `v*` tags that drive the PyPI releases (see python.yml / unit.yml).
 #
 # Configure once on npmjs.com, package Settings -> Trusted publishing:
 #   Organization or user : tinyobjloader

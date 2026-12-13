@@ -9,15 +9,17 @@
 
 [**Try the WebAssembly demo →**](https://tinyobjloader.github.io/tinyobjloader/)
 
-Tiny but powerful Wavefront `.obj`/`.mtl` loader. This repository ships **two
-co-equal, independently usable implementations**:
+Tiny but powerful Wavefront `.obj`/`.mtl` loader, implemented in pure C11.
 
-* **C++11** — `tiny_obj_loader.h`, a single-header loader. No dependency except
-  the C++ STL. Parses 10M+ polygons with moderate memory and time.
-* **C11** — `tiny_obj_c.{c,h}` (plus the bundled `tobj_tess.{c,h}` tessellation
-  library). A from-scratch pure C11 loader: secure, portable,
-  freestanding-capable, dependency-free, fast, and robust. Not header-only.
-  See [Pure C11 loader](#pure-c11-loader-tiny_obj_c).
+* **Loader** — `tiny_obj_c.{c,h}`. A from-scratch pure C11 loader: secure,
+  portable, freestanding-capable, dependency-free, fast, and robust. Not
+  header-only.
+* **Tessellation** — `tobj_tess.{c,h}`, a standalone robust polygon
+  tessellator used by the loader.
+* **Sidecars** — `tobj_mtlx` (MaterialX in MTL), `tobj_subd` (subdivision
+  tags), `tobj_skel` (skeletons and skinning), `tobj_phys` (rigid-body
+  physics), `tobj_write` (canonical `.obj` output) and `tobj_refine` (face
+  remeshing).
 
 `tinyobjloader` is good for embedding an .obj loader into your (global
 illumination) renderer ;-)
@@ -25,32 +27,11 @@ illumination) renderer ;-)
 ## What's new
 
 * 6 Dec, 2026 : The C11 loader (and Python `load()`) parses in windows, releases parsed file pages and no longer copies its output at the end: peak memory drops from ~10x to ~1x the `.obj` size.
-* 6 Dec, 2026 : The Python binding is rewritten as a C11 extension on top of `tiny_obj_c` (stable ABI, free-threaded wheels, numpy optional, streaming `iter_load` for files larger than memory). The pybind11 `ObjReader` API is replaced; see [python/README.md](python/README.md#migrating-from-the-pybind11-binding-200rc13-and-earlier).
-* 19 Jun, 2026 : Added a pure **C11** loader `tiny_obj_c` with its own robust polygon tessellation library `tobj_tess`. Dual float/double precision, freestanding-capable (no libc dependency in the core), line/point/free-form primitives, and optional multithreading/SIMD/mmap (see [Pure C11 loader](#pure-c11-loader-tiny_obj_c)).
-* 22 May, 2026 : Added an optimized in-header loader `LoadObjOpt` with optional multithreading/SIMD (see `LoadObjOpt` / `LoadObjOptTyped` in `tiny_obj_loader.h`).
-* 29 Jul, 2021 : Added Mapbox's earcut for robust triangulation. Also fixes triangulation bug(still there is some issue in built-in triangulation algorithm: https://github.com/tinyobjloader/tinyobjloader/issues/319).
-* 19 Feb, 2020 : The repository has been moved to https://github.com/tinyobjloader/tinyobjloader !
-* 18 May, 2019 : Python binding!(See `python` folder. Also see https://pypi.org/project/tinyobjloader/)
-* 14 Apr, 2019 : New C++ API and python bindings!(1.x API still exists for backward compatibility)
+* 6 Dec, 2026 : The Python binding is rewritten as a C11 extension on top of `tiny_obj_c` (stable ABI, free-threaded wheels, numpy optional, streaming `iter_load` for files larger than memory).
 
 ## Requirements
 
-* C++11 compiler — for `tiny_obj_loader.h`
 * C11 compiler — for `tiny_obj_c.c` / `tobj_tess.c`
-
-## Example
-
-![Rungholt](images/rungholt.jpg)
-
-tinyobjloader can successfully load 6M triangles Rungholt scene.
-http://casual-effects.com/data/index.html
-
-![](images/sanmugel.png)
-
-* [examples/viewer/](examples/viewer) OpenGL .obj viewer
-* [examples/callback_api/](examples/callback_api/) Callback API example
-* [examples/voxelize/](examples/voxelize/) Voxelizer example
-
 
 ## Features
 
@@ -61,20 +42,20 @@ http://casual-effects.com/data/index.html
 * Normal
 * Crease tag(`t`), an OpenSubdiv extension (see [Extensions](#extensions)).
 * Callback API for custom loading.
-* Double precision support(for HPC application).
+* Dual precision (float and double data structures coexist in one build).
 * Smoothing group
 * Python binding : See `python` folder.
-  * Precompiled binary(manylinux1-x86_64 only) is hosted at pypi https://pypi.org/project/tinyobjloader/)
+  * Wheels are published at https://pypi.org/project/tinyobjloader/
 
 ### Primitives
 
-| Element | C++ (`tiny_obj_loader.h`) | C11 (`tiny_obj_c`) |
-| --- | --- | --- |
-| Faces (`f`), with optional triangulation | yes | yes |
-| Lines (`l`) | yes | yes |
-| Points (`p`) | yes | yes |
-| Free-form curves and surfaces (`vp`, `cstype`, `deg`, `curv`, `curv2`, `surf`, `parm`, `trim`, `hole`, `scrv`, `end`) | no | parsed and kept, not evaluated; opt in with `parse_freeform` |
-| `bmat`, `step`, `sp`, `con` | no | no |
+| Element | C11 (`tiny_obj_c`) |
+| --- | --- |
+| Faces (`f`), with optional triangulation | yes |
+| Lines (`l`) | yes |
+| Points (`p`) | yes |
+| Free-form curves and surfaces (`vp`, `cstype`, `deg`, `curv`, `curv2`, `surf`, `parm`, `trim`, `hole`, `scrv`, `end`) | parsed and kept, not evaluated; opt in with `parse_freeform` |
+| `bmat`, `step`, `sp`, `con` | no |
 
 ### Material
 
@@ -112,7 +93,6 @@ checks it, and a Lean 4 model of its structural rules under `formal/`.
 
 ## TODO
 
-* [ ] Fix obj_sticker example.
 * [ ] More unit test codes.
 
 ## License
@@ -121,53 +101,16 @@ TinyObjLoader is licensed under MIT license.
 
 Copyright (c) 2012-Present, Syoyo Fujita and many contributors.
 
-### Third party licenses.
-
-* mapbox earcut.hpp: ISC License.
-
 ## Usage
 
-### Installation
+The loader is not header-only: compile `tiny_obj_c.c` and `tobj_tess.c` into
+your project, or build with CMake (options `TINYOBJLOADER_C_ENABLE_FILE_IO` /
+`MMAP` / `SIMD` / `MULTITHREADING`).
 
-One option is to simply copy the header file into your project and to make sure that `TINYOBJLOADER_IMPLEMENTATION` is defined exactly once.
-
-### float data type
-
-TinyObjLoader now use `real_t` for floating point data type.
-Default is `float(32bit)`.
-You can enable `double(64bit)` precision by using `TINYOBJLOADER_USE_DOUBLE` define.
-
-### High-performance float parsing (fast_float)
-
-By default, TinyObjLoader embeds [fast_float v8.0.2](https://github.com/fastfloat/fast_float)
-for ~3× faster, bit-exact ASCII-to-float conversion (equivalent to `strtod` but without locale overhead).
-
-To opt out and use the built-in hand-written parser instead, define:
-
-```c++
-#define TINYOBJLOADER_DISABLE_FAST_FLOAT
-#define TINYOBJLOADER_IMPLEMENTATION
-#include "tiny_obj_loader.h"
-```
-
-**Note:** If your project already includes `fast_float` under the `fast_float` namespace,
-defining `TINYOBJLOADER_DISABLE_FAST_FLOAT` avoids a redefinition conflict.
-
-### Robust triangulation
-
-When you enable `triangulation`(default is enabled),
-TinyObjLoader triangulate polygons(faces with 4 or more vertices).
-
-Built-in triangulation code may not work well in some polygon shape.
-
-You can define `TINYOBJLOADER_USE_MAPBOX_EARCUT` for robust triangulation using `mapbox/earcut.hpp`.
-This requires C++11 compiler though. And you need to copy `mapbox/earcut.hpp` to your project.
-If you have your own `mapbox/earcut.hpp` file incuded in your project, you can define `TINYOBJLOADER_DONOT_INCLUDE_MAPBOX_EARCUT` so that `mapbox/earcut.hpp` is not included inside of `tiny_obj_loader.h`.
-
-## Pure C11 loader (`tiny_obj_c`)
+## C11 loader (`tiny_obj_c`)
 
 For C projects (and freestanding / embedded use) the repository ships a
-from-scratch **pure C11** loader that is independent of the C++ header:
+from-scratch **pure C11** loader:
 
 * `tiny_obj_c.h` / `tiny_obj_c.c` — the loader (not header-only).
 * `tobj_tess.h` / `tobj_tess.c` — a standalone, reusable robust polygon
@@ -229,11 +172,8 @@ tobj_diag_free(&diag, NULL);
 Use the `_d` variants for double precision, `tobj_load_obj_from_memory_f` for
 the freestanding / in-memory path, `tobj_load_obj_from_io_f` for custom byte
 input, and `tobj_load_obj_with_callbacks_f` for parse-event callbacks
-(`tobj_load_obj_with_callbacks_ex_f` resumes across newline-aligned chunks). Build
-with CMake (`-DTINYOBJLOADER_BUILD_C_LIBRARY=ON`, the default; options
-`TINYOBJLOADER_C_ENABLE_FILE_IO` / `MMAP` / `SIMD` / `MULTITHREADING`) or simply
-compile `tiny_obj_c.c` and `tobj_tess.c`. C tests live under `tests/`
-(`make check_c`).
+(`tobj_load_obj_with_callbacks_ex_f` resumes across newline-aligned chunks).
+C tests live under `tests/` (`make check_c`).
 
 ## WebAssembly / npm (`web/`)
 
@@ -304,7 +244,7 @@ documented in [python/README.md](python/README.md).
 * [doc/ci.md](doc/ci.md): what each GitHub Actions workflow runs and how to
   reproduce it locally.
 * [doc/releasing.md](doc/releasing.md): versioning and release procedures for
-  the C++/PyPI (`v*` tags) and npm (`npm-v*` tags) trains.
+  the PyPI (`v*` tags) and npm (`npm-v*` tags) trains.
 * [AGENTS.md](AGENTS.md): conventions and the mandatory pre-push checklist.
 
 ## Tests

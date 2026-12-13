@@ -1,6 +1,7 @@
 # Acceptance ledger
 
-Implemented against `../../robust-ngon-remeshing-c11-lean4-prompt.md`.
+The original implementation brief has been retired from the repository;
+outstanding items from it are recorded under Deliberate limitations.
 Release evidence below was collected on 2026-11-14. The deliverable is a bounded
 reference library, not a convergence guarantee or full C refinement proof.
 
@@ -148,6 +149,25 @@ build warning policy.
   replacing the primary OBJ; verification detects mismatched bundles.
 - CGAL comparisons were optional and not run: headers are unavailable. Research
   primary sources and design implications are in [RESEARCH.md](docs/RESEARCH.md).
+
+## Remaining items from the original brief
+
+The brief's required deliverables are implemented as recorded above. These items
+from it are still open (they restate the limitations above):
+
+- Certified floating-point filters and wider performance tuning; the exact
+  baseline path is used instead.
+- General interior constraint insertion and automatic feature detection (the
+  brief classifies both as extensions).
+- Physical-plane CDT; the current CDT uses the axis-drop chart metric.
+- Arbitrary multichart surfaces, and coordinated subdivision of boundaries shared
+  by multiple n-gons.
+- Guaranteed shape/quality convergence, angle bounds and termination guarantees.
+- Whole-C machine verification and a Lean refinement proof for the full C
+  library, including allocator, resource, filter and compiler boundaries.
+- Optional CGAL comparison runs (headers unavailable here).
+- Exact shared-index coplanar merging / welding in the geometry-only OBJ output.
+- Multi-file transactional publication of the OBJ and its sidecars.
 
 
 ## Pre-push fixes (2026-11-15)

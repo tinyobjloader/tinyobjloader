@@ -4,12 +4,8 @@ Guidance for AI coding agents (Claude Code, Copilot, Cursor, etc.) working in th
 
 ## Project Overview
 
-tinyobjloader is a Wavefront `.obj` / `.mtl` loader. It is deliberately not one
-implementation: the repository ships several co-equal, independently usable ones,
-and a change usually belongs in one of them, not all.
+tinyobjloader is a Wavefront `.obj` / `.mtl` loader implemented in pure C11.
 
-- `tiny_obj_loader.h` / `.cc` — the C++11 header-only loader (the historic API).
-  Also contains `LoadObjOpt` / `LoadObjOptTyped`.
 - `tiny_obj_c.{c,h}` + `tiny_obj_c_{pub,impl}.inc` — from-scratch **pure C11**
   loader. `_f` (float) and `_d` (double) families coexist. Freestanding-capable.
 - `tobj_tess.{c,h}` — standalone robust polygon tessellator used by the C loader.
@@ -30,19 +26,16 @@ when `TOBJ_NO_LIBC` is defined.
 ## Repository Layout
 
 ```
-tiny_obj_loader.h/.cc        C++ header-only loader (+ LoadObjOpt)
 tiny_obj_c.{c,h}             Pure C11 loader; _pub.inc/_impl.inc are the
                              per-precision bodies (included twice)
 tobj_tess.{c,h} + .inc       Robust polygon tessellation
 tobj_mtlx|subd|skel|write    C11 sidecar modules (MaterialX, subdivision,
                              skeletons, .obj writer)
 tiny_obj_verified.c          Extracted/verified build of the loader
-tests/                       C/C++ test harness (Acutest). Makefile drives
+tests/                       C test harness (Acutest). Makefile drives
                              `make check`; fixtures under tests/ and models/
-fuzzer/                      libFuzzer / AFL harnesses (+ fuzzer/afl.tar.gz)
+fuzzer/                      libFuzzer harnesses for the C11 loader + sidecars
 models/                      Curated .obj/.mtl fixtures (85 tracked files)
-examples/                    Standalone example apps (separate builds)
-experimental/stream/         Streaming OBJ parser; USED by tests/ and fuzzers
 formal/                      Lean 4 specs + proofs (Obj, Mtlx, Subd, Skel, Tess)
 web/                         WASM build + npm package (package root)
 python/                      CPython C-API binding (setuptools; abi3 + free-threaded)
@@ -50,34 +43,28 @@ blender/                     Blender add-on (skeletons, OpenSubdiv)
 doc/                         ci.md (workflows), releasing.md (PyPI/npm release
                              procedure); doc/site/ is generated MkDocs output
 lib/tess/                    Standalone C11 tessellation sub-project
-mapbox/, deps/               Vendored third-party (earcut, cpplint)
-sandbox/                     Scratch prototypes
 ```
 
 ## Build Commands
 
 ```bash
-# C++ (header-only) example
-make loader_example
-
-# CMake (C++ lib + optional C library; C lib is ON by default)
+# CMake (C11 library)
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 
-# C11 tests — this is the main gate for C changes
-cd tests && make check            # default, features, nofastfloat, C suites
+# C11 tests — this is the main gate
+cd tests && make check            # C suites + sidecars
 cd tests && make check_c          # C11 loader + tessellation only
 cd tests && make check_mtlx       # / check_subd / check_skel for sidecars
 cd tests && make check_refine     # tobj_refine (also part of make check)
 ```
 
-`tests/Makefile` is the source of truth for how the C/C++ tests are compiled
+`tests/Makefile` is the source of truth for how the C tests are compiled
 (`-std=c11`, sanitizers on by default). C tests must be run from `tests/` because
 they load fixtures via `../models/...`.
 
 Key CMake options (see `CMakeLists.txt`):
 
-- `TINYOBJLOADER_BUILD_C_LIBRARY` (default ON)
 - `TINYOBJLOADER_C_ENABLE_FILE_IO` / `_MMAP` / `_SIMD` / `_MULTITHREADING`
 - `TINYOBJLOADER_C_BUILD_TESTS` (default OFF; registers `tester_c`, `tess_tester`)
 
@@ -99,7 +86,7 @@ a prerelease under the default `latest` tag.
 
 ## Coding Conventions
 
-- C11 for the C loader (`-std=c11`, no GNU extensions); C++11 for the C++ loader.
+- C11 (`-std=c11`, no GNU extensions).
 - Both precision families (`_f` / `_d`) must stay in sync — the
   `tiny_obj_c_{pub,impl}.inc` files are included twice, so edits apply to both.
 - Public C API lives in the `.h`; do not leak `static` helpers across TUs.
@@ -107,7 +94,7 @@ a prerelease under the default `latest` tag.
 - Keep `formal/` Lean specs and the C implementations consistent; when a
   sidecar's format changes, update its `.md` spec (`mtlx-mtl.md`,
   `subd-obj.md`, `skel-obj.md`) in the same change.
-- Vendored code (`deps/`, `mapbox/`, `formal/.lake/`, `*.h` from third parties)
+- Vendored code (`formal/.lake/`, `*.h` from third parties)
   is not reformatted and its copyright notice is never altered.
 - Do not add comments to code unless the logic is genuinely non-obvious.
 
@@ -123,7 +110,7 @@ workflow runs, and how to reproduce it locally, is in `doc/ci.md`.
 Run the suites that match what you touched; when in doubt, run all of them.
 
 ```bash
-cd tests && make check          # C/C++ loader + tessellation
+cd tests && make check          # C11 loader + tessellation + sidecars
 cd tests && make check_mtlx     # if tobj_mtlx.* changed
 cd tests && make check_subd     # if tobj_subd.* changed
 cd tests && make check_skel     # if tobj_skel.* changed
@@ -144,7 +131,7 @@ Also confirm:
 - The loader parses untrusted input. Preserve bounds checks, size limits
   (`max_vertices`, `max_input_bytes`, ...) and the "never crash / never loop
   forever" guarantees of `tobj_tess`.
-- Fuzzers live in `fuzzer/` (`fuzzer/fuzz_tobj_c.c`, `obj-fuzz`, `llvm-fuzz`).
+- Fuzzers live in `fuzzer/` (`fuzzer/fuzz_tobj_c.c` and the sidecar harnesses).
   Keep them building when you change parse entry points.
 - Do not add new `malloc`/`fopen` calls outside the existing allocator and I/O
   hooks; the freestanding path must keep working.
@@ -164,7 +151,7 @@ namespaces; do not mix them. **Read `doc/releasing.md` before bumping a version
 or creating a release tag**; npm specifics (trusted publishing, staged
 approval, dist-tags) are in `web/PUBLISHING.md`.
 
-| | C++ / PyPI | npm (`web/`) |
+| | PyPI | npm (`web/`) |
 | --- | --- | --- |
 | Version source | `pyproject.toml` (PyPI, PEP 440: `2.0.0rc16`) | `web/package.json` |
 | Tag pattern | `v*`; for PyPI exactly `v` + the `pyproject.toml` version | `npm-v*` + the `web/package.json` version |
@@ -387,20 +374,17 @@ and binaries *next to the sources* rather than into a single `build/` tree. The
 common culprits:
 
 - `*.o`, `*.a`, `*.so`, `*.dylib`, `*.dll`, `*.lib`, `*.exe`, `*.d` — compiled
-  objects and dependency files (`tiny_obj_loader.o`, `tobj_*.o`,
-  `obj/native/Release/*`, `bin/native/Release/*`).
+  objects and dependency files (`tobj_*.o`, `obj/native/Release/*`,
+  `bin/native/Release/*`).
 - `build/`, `build-mtlx/`, `build-osd/`, `_codeql_build_dir/` — build trees.
 - `*.ninja_deps`, `*.ninja_log`, `build.ninja`, `compile_commands.json` —
-  ninja/CMake state (root `build.ninja` is tracked source; the *generated*
-  `tests/build.ninja` is not).
-- `*.make`, `*makefile` files emitted by premake (`objview.make`,
-  `obj_sticher.make`, `tinyobjloader.make`) — generated, not source.
+  ninja/CMake state (the *generated* `tests/build.ninja` is not source).
 - `dist/`, `*.egg-info/`, `__pycache__/`, `*.pyc`, `node_modules/`.
 - `web/dist/tinyobj.{js,wasm}` — generated by `web/build.sh`; gitignored, and
   `web/package.json`'s `prepack` rebuilds them for npm.
 - `*.whl`, `*.tar.gz`, `*.tgz` produced by packaging runs.
 - `a.out`, `tester*` / `tess_tester` / `obj_dump` build products in `tests/`,
-  `loader_example`, `perf.data`, `log`.
+  `perf.data`, `log`.
 
 Run from the repo root:
 
@@ -425,7 +409,7 @@ belong in external storage, not in the main repo history. Specifically reject:
 
 - `*.blend`, `*.fbx`, `*.glb`, `*.gltf`, `*.abc` larger than a few KB (small
   spec fixtures are OK).
-- `*.obj` / `*.mtl` outside `models/`, `tests/`, `sandbox/`, `python/` — those
+- `*.obj` / `*.mtl` outside `models/`, `tests/`, `python/` — those
   hold curated, deliberately-small fixtures; any ad-hoc capture goes elsewhere.
   `models/living_room.obj` (~53 MB) and `models/dragon.obj` (~71 MB) are
   deliberately **not** tracked; never add them.
@@ -434,8 +418,6 @@ belong in external storage, not in the main repo history. Specifically reject:
 - `*.pdf` design docs and captured spec text that has no license to ship.
 - `.claude/`, `.cursor/`, `.serena/`, `.commandcode/` and other AI tool scratch
   dirs (`.cache/`, `.clangd` are developer-local too).
-- `fuzzer/afl/` corpus output (`id:*` crash files) — only the small seed corpus
-  and `fuzzer/afl.tar.gz` are tracked.
 - Anything you can't trivially regenerate from source.
 
 Run from the repo root:
@@ -447,7 +429,7 @@ git diff --stat "$RANGE" \
 # Inspect anything large; binaries show as "Bin <n> -> <m> bytes".
 
 git diff --name-only "$RANGE" \
-  | grep -iE '\.(blend|fbx|glb|gltf|abc|exr|hdr|tif|tiff|pdf)$|/captures?/|^fuzzer/afl/id:' \
+  | grep -iE '\.(blend|fbx|glb|gltf|abc|exr|hdr|tif|tiff|pdf)$|/captures?/' \
   && { echo "ABORT: unexpected binary/asset paths in $RANGE"; exit 1; } \
   || echo "No flagged binary/asset paths in $RANGE"
 ```

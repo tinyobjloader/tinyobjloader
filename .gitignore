@@ -3,9 +3,6 @@ build/
 /python/dist/
 /python/*.egg-info
 /python/.eggs
-/python/tiny_obj_loader.h
-/tests/tester
-/tests/tester.dSYM
 /_codeql_build_dir/
 /_codeql_detected_source_root
 /tinyobjloader.egg-info/
@@ -13,7 +10,6 @@ build/
 **/.pytest_cache/
 
 /Testing/Temporary/
-build-osd/
 
 # WebAssembly / npm package (generated output)
 /web/dist/

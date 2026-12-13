@@ -672,7 +672,7 @@ static bool TOBJ_T(tok_onoff)(const char *t, size_t l, bool *out) {
 }
 
 /* Parse "[-options ...] filename" into texopt (+ interned name). Mirrors the
- * C++ ParseTextureNameAndOption. The cursor is consumed up to the filename. */
+ * the historic ParseTextureNameAndOption. The cursor is consumed up to the filename. */
 static const char *TOBJ_T(parse_texopt)(TOBJ_T(tobj_builder) * b, tobj_cursor *c,
                                         TOBJ_T(tobj_texture_option) * opt) {
   const char *tok;
@@ -764,7 +764,7 @@ static bool TOBJ_T(push_unknown)(TOBJ_T(tobj_builder) * b, size_t mi,
   return true;
 }
 
-/* If map_Kd was given but Kd was not, default diffuse to 0.6 (C++ parity). */
+/* If map_Kd was given but Kd was not, default diffuse to 0.6 (historic parity). */
 static void TOBJ_T(apply_kd_default)(TOBJ_T(tobj_material) * m, bool kd_seen) {
   if (!kd_seen && m->diffuse_texname && m->diffuse_texname[0] != '\0') {
     m->diffuse[0] = m->diffuse[1] = m->diffuse[2] = (TOBJ_REAL)0.6;

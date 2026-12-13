@@ -1,9 +1,18 @@
 cc_library(
     name = "tinyobjloader",
-    hdrs = ["tiny_obj_loader.h"],
-    copts = select({
-        "@platforms//os:windows": [],
-        "//conditions:default": ["-Wno-maybe-uninitialized"],
-    }),
+    srcs = [
+        "tiny_obj_c.c",
+        "tobj_tess.c",
+    ],
+    hdrs = [
+        "tiny_obj_c.h",
+        "tobj_tess.h",
+    ],
+    textual_hdrs = [
+        "tiny_obj_c_impl.inc",
+        "tiny_obj_c_pub.inc",
+        "tobj_tess_impl.inc",
+        "tobj_tess_pub.inc",
+    ],
     visibility = ["//visibility:public"],
 )

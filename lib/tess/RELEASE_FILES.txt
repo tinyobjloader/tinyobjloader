@@ -254,7 +254,6 @@ lib/tess/tools/obj_support.c
 lib/tess/tools/obj_support.h
 lib/tess/tools/resource_sweep.c
 lib/tess/tools/verify_asset.py
-robust-ngon-remeshing-c11-lean4-prompt.md
 tiny_obj_c.c
 tiny_obj_c.h
 tiny_obj_c_impl.inc

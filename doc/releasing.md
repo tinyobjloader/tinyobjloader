@@ -3,7 +3,7 @@
 The repository publishes two things on two independent release trains. Each has
 its own version source and tag namespace; do not mix them.
 
-| | C++ library + PyPI | npm package (`web/`) |
+| | PyPI | npm package (`web/`) |
 | --- | --- | --- |
 | Version source | `pyproject.toml` (`[project].version`) | `web/package.json` |
 | Tag pattern | `v*`, e.g. `v2.0.0rc16` | `npm-v*`, e.g. `npm-v2.0.0-rc.14` |
@@ -18,7 +18,7 @@ node -p "require('./web/package.json').version"
 ```
 
 The npm train has its own `npm-` prefix because the repository's `v*` tags do
-not track the npm version: an npm workflow on `v*` would fire on every C++/PyPI
+not track the npm version: an npm workflow on `v*` would fire on every PyPI
 release and fail its version check.
 
 Never use `git push --tags`: it pushes every local tag and can start both trains.
@@ -66,10 +66,10 @@ release. Before 2.0.0 that was the unrelated `0.1`.
 
 ### Tags that do not match `pyproject.toml`
 
-`v*` tags are shared with the C++ library. A C++-only tag whose version differs
-from `pyproject.toml` still runs `python.yml`; the wheels build, and
-`upload_all` then fails the version check and publishes nothing. That red job
-is expected; to avoid it, keep the PyPI version in step with C++ releases.
+`v*` tags drive the PyPI release. A tag whose version differs from
+`pyproject.toml` still runs `python.yml`; the wheels build, and `upload_all`
+then fails the version check and publishes nothing. That red job is expected;
+tag exactly `v` + the `pyproject.toml` version to publish.
 
 ### One-time setup (required for the upload to work)
 

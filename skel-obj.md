@@ -109,4 +109,3 @@ model.
   - `tobj_skel_dump_obj` writes the model for differential testing.
 - **Loaders:** the `skel_*` lines are kept verbatim, in file order:
   - C11: `tobj_attrib.skel_lines` / `num_skel_lines`.
-  - C++: `attrib_t::skel_lines`.
