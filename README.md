@@ -5,6 +5,8 @@
 [![npm downloads](https://img.shields.io/npm/dm/tinyobj.svg)](https://www.npmjs.com/package/tinyobj)
 [![Sponsor](https://img.shields.io/badge/sponsor-syoyo-ea4aaa?logo=github)](https://github.com/sponsors/syoyo)
 
+**Pull request policy:** Only those who have made a one-time sponsorship contribution of US$5,000 or more are eligible to submit pull requests.
+
 [**Try the WebAssembly demo →**](https://tinyobjloader.github.io/tinyobjloader/)
 
 Tiny but powerful Wavefront `.obj`/`.mtl` loader. This repository ships **two
