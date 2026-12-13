@@ -5,7 +5,7 @@ its own version source and tag namespace; do not mix them.
 
 | | C++ library + PyPI | npm package (`web/`) |
 | --- | --- | --- |
-| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`), `pyproject.toml` (`[project].version`) | `web/package.json` |
+| Version source | `pyproject.toml` (`[project].version`) | `web/package.json` |
 | Tag pattern | `v*`, e.g. `v2.0.0rc16` | `npm-v*`, e.g. `npm-v2.0.0-rc.14` |
 | Workflows | `unit.yml`, `python.yml` | `npm-publish.yml` |
 | Approval gate | none: a matching tag publishes once CI passes (environment `release` only restricts deploys to `v*` tags) | maintainer 2FA approval of the staged package |
@@ -13,7 +13,6 @@ its own version source and tag namespace; do not mix them.
 Read the versions from the files rather than from any document:
 
 ```bash
-grep TINYOBJLOADER_VERSION CMakeLists.txt
 python3 -c 'import tomllib;print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])'
 node -p "require('./web/package.json').version"
 ```

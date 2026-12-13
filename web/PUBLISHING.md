@@ -92,7 +92,7 @@ npm dist-tag ls tinyobj           # latest: 2.0.0-rc.13 ; next: 2.0.0-rc.13
 ```
 
 For a stable release, bump `version` in `web/package.json` (the first stable one
-is `2.0.1`, matching `TINYOBJLOADER_VERSION` in `CMakeLists.txt`), then:
+is `2.0.1`), then:
 
 ```sh
 npm publish                       # tag: latest

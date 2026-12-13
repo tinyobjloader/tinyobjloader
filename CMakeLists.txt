@@ -3,8 +3,6 @@
 #on the platform and configuration it is set to build in.
 cmake_minimum_required(VERSION 3.16)
 project(tinyobjloader CXX)
-set(TINYOBJLOADER_SOVERSION 2)
-set(TINYOBJLOADER_VERSION 2.0.1)
 
 #optional double precision support
 option(TINYOBJLOADER_USE_DOUBLE "Build library with double precision instead of single (float)" OFF)
@@ -61,7 +59,6 @@ add_sanitizers(${LIBRARY_NAME})
 
 if(BUILD_SHARED_LIBS)
   set_target_properties(${LIBRARY_NAME} PROPERTIES
-    SOVERSION ${TINYOBJLOADER_SOVERSION}
     WINDOWS_EXPORT_ALL_SYMBOLS ON
   )
 endif()
@@ -69,8 +66,6 @@ endif()
 if(TINYOBJLOADER_USE_DOUBLE)
   target_compile_definitions(${LIBRARY_NAME} PUBLIC TINYOBJLOADER_USE_DOUBLE)
 endif()
-
-set_target_properties(${LIBRARY_NAME} PROPERTIES VERSION ${TINYOBJLOADER_VERSION})
 
 target_include_directories(${LIBRARY_NAME} INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -219,13 +214,6 @@ configure_package_config_file(
   NO_CHECK_REQUIRED_COMPONENTS_MACRO
   )
 
-write_basic_package_version_file(${PROJECT_NAME}-config-version.cmake
-  VERSION
-  ${TINYOBJLOADER_VERSION}
-  COMPATIBILITY
-  SameMajorVersion
-  )
-
 #pkg-config file
 configure_file(${PROJECT_NAME}.pc.in ${LIBRARY_NAME}.pc @ONLY)
 
@@ -264,7 +252,6 @@ install(FILES
   )
 install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}-config.cmake"
-  "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}-config-version.cmake"
   DESTINATION
   ${TINYOBJLOADER_CMAKE_DIR}
   )

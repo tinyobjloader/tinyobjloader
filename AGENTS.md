@@ -166,7 +166,7 @@ approval, dist-tags) are in `web/PUBLISHING.md`.
 
 | | C++ / PyPI | npm (`web/`) |
 | --- | --- | --- |
-| Version source | `CMakeLists.txt` (`TINYOBJLOADER_VERSION`) / `pyproject.toml` (PyPI, PEP 440: `2.0.0rc16`) | `web/package.json` |
+| Version source | `pyproject.toml` (PyPI, PEP 440: `2.0.0rc16`) | `web/package.json` |
 | Tag pattern | `v*`; for PyPI exactly `v` + the `pyproject.toml` version | `npm-v*` + the `web/package.json` version |
 | Workflow | `unit.yml`, `python.yml` | `npm-publish.yml` |
 | Approval gate | **none**: a matching `v*` tag publishes to PyPI as soon as CI passes | maintainer 2FA approval of the staged package |
