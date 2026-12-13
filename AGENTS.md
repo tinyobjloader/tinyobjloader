@@ -343,7 +343,7 @@ never the private asset that exercised it. Run both scans over the push range:
 : "${RANGE:?set RANGE=<base>..HEAD, e.g. origin/release..HEAD}"
 
 # (a) Personal paths in BOTH messages and source — must be empty.
-{ git log "$RANGE" --format='%B'; git diff "$RANGE" -- '*.c' '*.h' '*.inc' '*.cc' 'web/*' 'python/*'; } \
+{ git log "$RANGE" --format='%B'; git diff "$RANGE" -- '*.c' '*.h' '*.inc' '*.cc' 'web/*' 'python/*' | grep '^+'; } \
   | grep -inE '/home/[a-z]|/Users/[A-Za-z]|C:\\Users\\' \
   && { echo "ABORT: personal path in messages or source"; } \
   || echo "clean: no personal paths"

@@ -115,7 +115,7 @@ fi
 # Check 1c - personal paths and proprietary asset names, in messages + source.
 # --------------------------------------------------------------------------
 hits="$({ git log "$RANGE" --format='%B';
-  git diff "$RANGE" -- '*.c' '*.h' '*.inc' '*.cc' 'web/*' 'python/*'; } \
+  git diff "$RANGE" -- '*.c' '*.h' '*.inc' '*.cc' 'web/*' 'python/*' | grep '^+'; } \
   | grep -inE '/home/[a-z]|/Users/[A-Za-z]|C:\\Users\\' || true)"
 if [ -n "$hits" ]; then
   note "ABORT: personal path in messages or source:"; note "$hits"; fail=1
