@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../tiny_obj_c.h"
-#include "../tobj_subd.h"
+#include "../src/tiny_obj_c.h"
+#include "../src/tobj_subd.h"
 
 static char *slurp(const char *p, size_t *n) {
   FILE *f = fopen(p, "rb");

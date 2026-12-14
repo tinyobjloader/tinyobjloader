@@ -2,8 +2,8 @@
  * fuzz_tobj_subd.c -- libFuzzer/AFL entry for the subdivision-tag parser.
  *
  * Build (libFuzzer):
- *   clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I.. \
- *     fuzz_tobj_subd.c ../tobj_subd.c ../tiny_obj_c.c ../tobj_tess.c -lm \
+ *   clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I../src \
+ *     fuzz_tobj_subd.c ../src/tobj_subd.c ../src/tiny_obj_c.c ../src/tobj_tess.c -lm \
  *     -o fuzz_tobj_subd
  * Run with the seed corpus:
  *   ./fuzz_tobj_subd corpus/subd

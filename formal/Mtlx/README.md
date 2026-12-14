@@ -1,7 +1,7 @@
 # MaterialX-in-MTL: Lean 4 specification
 
 The normative specification of the `.mtl` MaterialX extension
-([`mtlx-mtl.md`](../../mtlx-mtl.md)). The C implementation is
+([`mtlx-mtl.md`](../../doc/mtlx-mtl.md)). The C implementation is
 `tobj_mtlx.{h,c}` in the repository root.
 
 | Module | Contents |

@@ -12,7 +12,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/incircdiff.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 (cd "$here" && lake build incircsign >/dev/null)
-${CC:-cc} -std=c11 -O1 -I"$root" -o "$tmp/incirc_dump" "$root/tests/incirc_dump.c" -lm
+${CC:-cc} -std=c11 -O1 -I"$root/src" -o "$tmp/incirc_dump" "$root/tests/incirc_dump.c" -lm
 "$tmp/incirc_dump" >"$tmp/in"
 "$tmp/incirc_dump" sign <"$tmp/in" >"$tmp/c"
 "$here/.lake/build/bin/incircsign" <"$tmp/in" >"$tmp/lean"

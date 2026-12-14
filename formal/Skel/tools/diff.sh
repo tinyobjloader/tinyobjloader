@@ -6,7 +6,7 @@ n=${1:-500}; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 lean="$here/.lake/build/bin/skelobj"
 cbin="$tmp/skel_dump"
 ${CC:-cc} -std=c11 -O1 -g -Wall -Wextra -Werror ${SAN:--fsanitize=address,undefined} \
-  -o "$cbin" "$root/tests/skel_dump.c" "$root/tobj_skel.c"
+  -o "$cbin" "$root/tests/skel_dump.c" "$root/src/tobj_skel.c"
 fail=0; ok=0; acc=0
 check() {
   "$lean" "$1" > "$tmp/l"; "$cbin" "$1" > "$tmp/c"

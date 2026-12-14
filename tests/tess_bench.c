@@ -1,7 +1,7 @@
 /*
  * tess_bench.c -- timing of the tobj_tess strategies per face shape.
  * Not part of `make check`. Build from tests/ as a one-off:
- *   cc -std=c11 -O2 -I.. -o tess_bench tess_bench.c ../tobj_tess.c -lm
+ *   cc -std=c11 -O2 -I../src -o tess_bench tess_bench.c ../src/tobj_tess.c -lm
  *
  * Shapes (the first three follow the sets of PR #423): regular n-gons,
  * random convex polygons, two-radius stars (n = 2 * points), a wavy

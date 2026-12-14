@@ -1,6 +1,6 @@
 # formal/Skel — skeletons in .obj
 
-Lean 4 model of [`skel-obj.md`](../../skel-obj.md). It is the normative
+Lean 4 model of [`skel-obj.md`](../../doc/skel-obj.md). It is the normative
 specification, and `tobj_skel.c` mirrors it definition by definition. It
 depends only on [`formal/Subd`](../Subd/README.md), which supplies the tokens,
 the decimal grammar and the lexical lemmas.

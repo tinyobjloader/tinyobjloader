@@ -6,13 +6,15 @@ Guidance for AI coding agents (Claude Code, Copilot, Cursor, etc.) working in th
 
 tinyobjloader is a Wavefront `.obj` / `.mtl` loader implemented in pure C11.
 
-- `tiny_obj_c.{c,h}` + `tiny_obj_c_{pub,impl}.inc` — from-scratch **pure C11**
-  loader. `_f` (float) and `_d` (double) families coexist. Freestanding-capable.
-- `tobj_tess.{c,h}` — standalone robust polygon tessellator used by the C loader.
-- `tobj_mtlx`, `tobj_subd`, `tobj_skel`, `tobj_write` — C11 sidecar support for
-  MaterialX-in-MTL, subdivision tags, skeletons/skinning and canonical `.obj`
-  writing.
-- `tobj_refine.{c,h}` — hosted C11 sidecar that remeshes faces with new
+- `src/tiny_obj_c.{c,h}` + `src/tiny_obj_c_{pub,impl}.inc` — from-scratch
+  **pure C11** loader. `_f` (float) and `_d` (double) families coexist.
+  Freestanding-capable.
+- `src/tobj_tess.{c,h}` — standalone robust polygon tessellator used by the C
+  loader.
+- `src/tobj_mtlx`, `src/tobj_subd`, `src/tobj_skel`, `src/tobj_write` — C11
+  sidecar support for MaterialX-in-MTL, subdivision tags, skeletons/skinning
+  and canonical `.obj` writing.
+- `src/tobj_refine.{c,h}` — hosted C11 sidecar that remeshes faces with new
   vertices toward equal-area / well-shaped triangles (`doc/refine.md`).
 - `web/` — WebAssembly build of the C11 loader + the `tinyobj` npm package.
 - `python/` — CPython binding (`tinyobjloader` on PyPI): a C11 extension
@@ -26,12 +28,14 @@ when `TOBJ_NO_LIBC` is defined.
 ## Repository Layout
 
 ```
-tiny_obj_c.{c,h}             Pure C11 loader; _pub.inc/_impl.inc are the
+src/                         C11 loader, tessellator and sidecars
+  tiny_obj_c.{c,h}           Pure C11 loader; _pub.inc/_impl.inc are the
                              per-precision bodies (included twice)
-tobj_tess.{c,h} + .inc       Robust polygon tessellation
-tobj_mtlx|subd|skel|write    C11 sidecar modules (MaterialX, subdivision,
+  tobj_tess.{c,h} + .inc     Robust polygon tessellation
+  tobj_mtlx|subd|skel|write   C11 sidecar modules (MaterialX, subdivision,
                              skeletons, .obj writer)
-tiny_obj_verified.c          Extracted/verified build of the loader
+  tobj_phys|refine.{c,h}      Hosted C11 physics and remeshing sidecars
+  tiny_obj_verified.c        Extracted/verified build of the loader
 tests/                       C test harness (Acutest). Makefile drives
                              `make check`; fixtures under tests/ and models/
 fuzzer/                      libFuzzer harnesses for the C11 loader + sidecars
@@ -40,8 +44,9 @@ formal/                      Lean 4 specs + proofs (Obj, Mtlx, Subd, Skel, Tess)
 web/                         WASM build + npm package (package root)
 python/                      CPython C-API binding (setuptools; abi3 + free-threaded)
 blender/                     Blender add-on (skeletons, OpenSubdiv)
-doc/                         ci.md (workflows), releasing.md (PyPI/npm release
-                             procedure); doc/site/ is generated MkDocs output
+doc/                         Format specs (pbr-mtl, mtlx-mtl, subd-obj, skel-obj,
+                             phys-obj), ci.md (workflows), releasing.md;
+                             doc/site/ is generated MkDocs output
 lib/tess/                    Standalone C11 tessellation sub-project
 ```
 
@@ -92,8 +97,8 @@ a prerelease under the default `latest` tag.
 - Public C API lives in the `.h`; do not leak `static` helpers across TUs.
 - No new libc dependency in the C core without an `#ifndef TOBJ_NO_LIBC` guard.
 - Keep `formal/` Lean specs and the C implementations consistent; when a
-  sidecar's format changes, update its `.md` spec (`mtlx-mtl.md`,
-  `subd-obj.md`, `skel-obj.md`) in the same change.
+  sidecar's format changes, update its `.md` spec (`doc/mtlx-mtl.md`,
+  `doc/subd-obj.md`, `doc/skel-obj.md`) in the same change.
 - Vendored code (`formal/.lake/`, `*.h` from third parties)
   is not reformatted and its copyright notice is never altered.
 - Do not add comments to code unless the logic is genuinely non-obvious.

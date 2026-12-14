@@ -1,4 +1,4 @@
-#include "../tobj_tess.c"
+#include "../src/tobj_tess.c"
 
 #include <stdio.h>
 

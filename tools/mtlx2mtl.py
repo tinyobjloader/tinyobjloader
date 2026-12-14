@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a MaterialX document to MaterialX-in-MTL lines (see mtlx-mtl.md).
+"""Convert a MaterialX document to MaterialX-in-MTL lines (see doc/mtlx-mtl.md).
 
 Supports documents whose materials are a surface shader plus single-output
 nodes (top-level or inside nodegraphs without nodedef/interface). Document

@@ -5,13 +5,13 @@ recursive-include python/src *.c *.h *.inc
 recursive-include tests/python *.py *.toml README.md
 
 # Loader core and sidecars (the .inc files are textual includes).
-include tiny_obj_c.c tiny_obj_c.h tiny_obj_c_pub.inc tiny_obj_c_impl.inc
-include tobj_core.inc tobj_read_real.inc tobj_write_core.inc tobj_write_real.inc
-include tobj_tess.c tobj_tess.h tobj_tess_pub.inc tobj_tess_impl.inc
-include tobj_subd.c tobj_subd.h
-include tobj_skel.c tobj_skel.h
-include tobj_mtlx.c tobj_mtlx.h
-include tobj_write.c tobj_write.h
+include src/tiny_obj_c.c src/tiny_obj_c.h src/tiny_obj_c_pub.inc src/tiny_obj_c_impl.inc
+include src/tobj_core.inc src/tobj_read_real.inc src/tobj_write_core.inc src/tobj_write_real.inc
+include src/tobj_tess.c src/tobj_tess.h src/tobj_tess_pub.inc src/tobj_tess_impl.inc
+include src/tobj_subd.c src/tobj_subd.h
+include src/tobj_skel.c src/tobj_skel.h
+include src/tobj_mtlx.c src/tobj_mtlx.h
+include src/tobj_write.c src/tobj_write.h
 
 # Build/test state never belongs in the sdist.
 prune tests/python/.pytest_cache

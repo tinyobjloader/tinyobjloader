@@ -9,8 +9,8 @@ trap 'rm -rf "$tmp"' EXIT
 CC=${CC:-cc}
 for v in core legacy; do
   def=""; [ "$v" = legacy ] && def="-DTOBJ_FORCE_LEGACY"
-  $CC -std=c11 -O1 -I"$root" $def "$root/tests/core_diff/scene_dump.c" \
-     "$root/tiny_obj_c.c" "$root/tobj_tess.c" -lm -o "$tmp/dump_$v"
+  $CC -std=c11 -O1 -I"$root/src" $def "$root/tests/core_diff/scene_dump.c" \
+     "$root/src/tiny_obj_c.c" "$root/src/tobj_tess.c" -lm -o "$tmp/dump_$v"
 done
 [ $# -gt 0 ] || set -- "$root"/models/*.obj "$root"/tests/*.obj
 pass=0; fail=0

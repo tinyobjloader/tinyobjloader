@@ -1,9 +1,9 @@
 name: tess C11 and Lean certificates
 on:
   push:
-    paths: ['lib/tess/**', 'formal/**', 'tiny_obj_c*', 'tobj_*', 'CMakeLists.txt', '.github/workflows/tess.yml']
+    paths: ['lib/tess/**', 'formal/**', 'src/tiny_obj_c*', 'src/tobj_*', 'CMakeLists.txt', '.github/workflows/tess.yml']
   pull_request:
-    paths: ['lib/tess/**', 'formal/**', 'tiny_obj_c*', 'tobj_*', 'CMakeLists.txt', '.github/workflows/tess.yml']
+    paths: ['lib/tess/**', 'formal/**', 'src/tiny_obj_c*', 'src/tobj_*', 'CMakeLists.txt', '.github/workflows/tess.yml']
   workflow_dispatch:
 permissions:
   contents: read

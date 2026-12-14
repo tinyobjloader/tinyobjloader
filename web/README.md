@@ -12,7 +12,7 @@ compiled to WebAssembly.
   (`x y z nx ny nz u v`) split into contiguous per-material runs, which map
   straight onto Three.js `InterleavedBuffer` + `geometry.addGroup()`.
 
-The same C sources (`tiny_obj_c.c`, `tobj_tess.c`) build natively; see the root
+The same C sources (`src/tiny_obj_c.c`, `src/tobj_tess.c`) build natively; see the root
 README for the C API. Only the float (`_f`) family is exposed here.
 
 ## Install

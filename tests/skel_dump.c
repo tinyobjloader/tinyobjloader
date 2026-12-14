@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "../tobj_skel.h"
+#include "../src/tobj_skel.h"
 
 int main(int argc, char **argv) {
   if (argc != 2) return 2;

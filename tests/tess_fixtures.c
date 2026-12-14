@@ -19,7 +19,7 @@
  *
  * Includes tobj_tess.c for its exact predicates and expansion arithmetic.
  */
-#include "../tobj_tess.c"
+#include "../src/tobj_tess.c"
 #include "tiny_obj_c.h"
 
 #include <math.h>

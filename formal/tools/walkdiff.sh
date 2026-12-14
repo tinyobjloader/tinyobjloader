@@ -12,7 +12,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/walkdiff.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 (cd "$here" && lake build walkdiff >/dev/null)
-${CC:-cc} -std=c11 -O1 -I"$root" -o "$tmp/walk_dump" "$root/tests/walk_dump.c" "$root/tobj_tess.c" -lm
+${CC:-cc} -std=c11 -O1 -I"$root/src" -o "$tmp/walk_dump" "$root/tests/walk_dump.c" "$root/src/tobj_tess.c" -lm
 "$tmp/walk_dump" gen "${1:-20000}" >"$tmp/in"
 "$tmp/walk_dump" <"$tmp/in" >"$tmp/c"
 "$here/.lake/build/bin/walkdiff" <"$tmp/in" >"$tmp/lean"

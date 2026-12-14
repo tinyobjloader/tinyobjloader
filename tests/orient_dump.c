@@ -3,7 +3,7 @@
  * formal/tools/orientdiff.sh. With no argument, writes "<6 hex words>" lines
  * (the shared input); with "sign", reads them back and prints the C sign.
  */
-#include "../tobj_tess.c"
+#include "../src/tobj_tess.c"
 
 #include <math.h>
 #include <stdio.h>

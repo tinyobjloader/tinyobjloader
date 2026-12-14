@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../tiny_obj_c.h"
-#include "../tobj_skel.h"
+#include "../src/tiny_obj_c.h"
+#include "../src/tobj_skel.h"
 
 static long max_vw_joint(const char *text) {
   long m = -1;

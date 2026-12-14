@@ -4,7 +4,7 @@
  * (ax ay bx by cx cy dx dy); with "sign", reads them back and prints the C
  * sign. All coordinates lie where the C claims exactness ([2^-180, 2^180]).
  */
-#include "../tobj_tess.c"
+#include "../src/tobj_tess.c"
 
 #include <math.h>
 #include <stdio.h>

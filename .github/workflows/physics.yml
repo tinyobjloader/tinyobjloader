@@ -3,7 +3,7 @@ name: Physics sidecar
 on:
   push:
     paths:
-      - 'tobj_phys.*'
+      - 'src/tobj_phys.*'
       - 'tools/physics/**'
       - 'tests/phys*/**'
       - 'tests/phys_test.c'
@@ -11,7 +11,7 @@ on:
       - '.github/workflows/physics.yml'
   pull_request:
     paths:
-      - 'tobj_phys.*'
+      - 'src/tobj_phys.*'
       - 'tools/physics/**'
       - 'tests/phys*/**'
       - 'tests/phys_test.c'

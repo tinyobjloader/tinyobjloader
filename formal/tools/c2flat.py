@@ -9,7 +9,7 @@ clang's JSON AST and validates every member offset/size with a compiled
 import json, os, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC = os.path.join(ROOT, "tiny_obj_verified.c")
+SRC = os.path.join(ROOT, "src", "tiny_obj_verified.c")
 OUT = os.path.join(ROOT, "formal", "Obj", "C0", "Generated.lean")
 CLANG = os.environ.get("CLANG", "clang")
 
@@ -27,7 +27,7 @@ def ast(defs=()):
         path = f.name
     try:
         subprocess.check_call([CLANG, "-Xclang", "-ast-dump=json", "-fsyntax-only",
-                               "-std=c11", *defs, "-I" + ROOT, SRC], stdout=open(path, "wb"))
+                               "-std=c11", *defs, "-I" + ROOT + "/src", SRC], stdout=open(path, "wb"))
         return json.load(open(path))
     finally:
         os.unlink(path)
@@ -71,7 +71,7 @@ def layout_info():
             f.write(f'printf("%zu\\n", (size_t)({e}));\n')
         f.write('return 0; }\n')
     exe = c[:-2]
-    subprocess.check_call([CLANG, "-std=c11", "-w", "-I" + ROOT, "-o", exe, c])
+    subprocess.check_call([CLANG, "-std=c11", "-w", "-I" + ROOT + "/src", "-o", exe, c])
     vals = subprocess.check_output([exe]).decode().split()
     result = dict(zip(sorted(exprs), (int(v) for v in vals)))
     return result

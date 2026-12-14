@@ -2,8 +2,8 @@
  * fuzz_tobj_mtlx.c -- libFuzzer/AFL entry for the MaterialX-in-MTL parser.
  *
  * Build (libFuzzer):
- *   clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I.. \
- *     fuzz_tobj_mtlx.c ../tobj_mtlx.c -o fuzz_tobj_mtlx
+ *   clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I../src \
+ *     fuzz_tobj_mtlx.c ../src/tobj_mtlx.c -o fuzz_tobj_mtlx
  * Run with the seed corpus:
  *   ./fuzz_tobj_mtlx corpus/mtlx
  *

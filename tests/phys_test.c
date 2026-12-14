@@ -1,4 +1,4 @@
-#include "../tobj_phys.h"
+#include "../src/tobj_phys.h"
 
 #include <assert.h>
 #include <stdio.h>

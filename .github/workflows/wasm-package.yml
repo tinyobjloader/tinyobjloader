@@ -6,9 +6,9 @@ name: WebAssembly package
 on:
   push:
     branches: ['**']
-    paths: ['web/**', 'tiny_obj_c*', 'tobj_tess*', 'CMakeLists.txt', '.github/workflows/wasm-package.yml']
+    paths: ['web/**', 'src/tiny_obj_c*', 'src/tobj_tess*', 'CMakeLists.txt', '.github/workflows/wasm-package.yml']
   pull_request:
-    paths: ['web/**', 'tiny_obj_c*', 'tobj_tess*', 'CMakeLists.txt', '.github/workflows/wasm-package.yml']
+    paths: ['web/**', 'src/tiny_obj_c*', 'src/tobj_tess*', 'CMakeLists.txt', '.github/workflows/wasm-package.yml']
   workflow_dispatch:
 
 permissions:

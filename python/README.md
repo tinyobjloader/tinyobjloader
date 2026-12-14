@@ -227,8 +227,8 @@ python -m build --wheel
 cd tests/python && uv run --project . pytest -q
 ```
 
-The extension compiles `tiny_obj_c.c`, `tobj_tess.c`, `tobj_subd.c`,
-`tobj_skel.c`, `tobj_mtlx.c` and `tobj_write.c`; there is no C++ or pybind11
+The extension compiles `src/tiny_obj_c.c`, `src/tobj_tess.c`, `src/tobj_subd.c`,
+`src/tobj_skel.c`, `src/tobj_mtlx.c` and `src/tobj_write.c`; there is no C++ or pybind11
 dependency.
 
 ## License

@@ -35,8 +35,8 @@ $ ./fuzz_tobj_c -rss_limit_mb=2000
 line API, the XML writers, and the `.mtl` writer, which must round-trip). Seeds are in `corpus/mtlx/`.
 
 ```
-$ clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I.. \
-    fuzz_tobj_mtlx.c ../tobj_mtlx.c -o fuzz_tobj_mtlx
+$ clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I../src \
+    fuzz_tobj_mtlx.c ../src/tobj_mtlx.c -o fuzz_tobj_mtlx
 $ mkdir -p work && ./fuzz_tobj_mtlx work corpus/mtlx
 ```
 
@@ -47,8 +47,8 @@ document and as an OBJ, mesh bindings are validated against the input itself,
 and the canonical writer must be a fixed point. Seeds are in `corpus/phys/`.
 
 ```
-$ clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I.. \
-    fuzz_tobj_phys.c ../tobj_phys.c ../tiny_obj_c.c ../tobj_tess.c -lm \
+$ clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I../src \
+    fuzz_tobj_phys.c ../src/tobj_phys.c ../src/tiny_obj_c.c ../src/tobj_tess.c -lm \
     -o fuzz_tobj_phys
 $ mkdir -p work && ./fuzz_tobj_phys work corpus/phys
 ```

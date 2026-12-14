@@ -31,7 +31,7 @@ illumination) renderer ;-)
 
 ## Requirements
 
-* C11 compiler — for `tiny_obj_c.c` / `tobj_tess.c`
+* C11 compiler — for `src/tiny_obj_c.c` / `src/tobj_tess.c`
 
 ## Features
 
@@ -68,10 +68,10 @@ Materials come from `.mtl` files named by `mtllib` and selected per face with
 * Texture options such as `-o`, `-s`, `-clamp`, `-bm`, `-imfchan` and `-type`
   are parsed into a per-map option struct.
 * PBR extension (`Pr`, `Pm`, `Ps`, `Pc`, `Pcr`, `aniso`, `norm` and their maps).
-  See [pbr-mtl.md](pbr-mtl.md).
+  See [pbr-mtl.md](doc/pbr-mtl.md).
 * MaterialX node graphs inside `.mtl` (`mtlx_*` lines; `@node` input values are
   connections), read by `tobj_mtlx` and specified in Lean 4. See
-  [mtlx-mtl.md](mtlx-mtl.md).
+  [mtlx-mtl.md](doc/mtlx-mtl.md).
 * Any parameter the loader does not recognize is kept as a string key/value pair.
 
 ## Extensions
@@ -82,14 +82,14 @@ checks it, and a Lean 4 model of its structural rules under `formal/`.
 
 * **Subdivision surfaces** (`tobj_subd`): OpenSubdiv `t` tags for scheme,
   boundary rules, creases, corners and holes, checked against the mesh. See
-  [subd-obj.md](subd-obj.md).
+  [subd-obj.md](doc/subd-obj.md).
 * **Skeletons and skinning** (`tobj_skel`): `skel_joint` and `skel_rest`, plus
   `skel_lib` / `skel_anim` sidecar files (for example `.fbx`), which give the
-  `vw` skin weights their joints. See [skel-obj.md](skel-obj.md).
+  `vw` skin weights their joints. See [skel-obj.md](doc/skel-obj.md).
 * **Rigid-body physics** (`tobj_phys`): bodies, mass properties, colliders,
   joints, limits, drives and contact filters, written inline as `phys_*`
   records or in a `.phys` file named by `physlib`. Offline importers convert
-  USD Physics, URDF and MJCF scenes. See [phys-obj.md](phys-obj.md).
+  USD Physics, URDF and MJCF scenes. See [phys-obj.md](doc/phys-obj.md).
 
 ## TODO
 
@@ -103,7 +103,7 @@ Copyright (c) 2012-Present, Syoyo Fujita and many contributors.
 
 ## Usage
 
-The loader is not header-only: compile `tiny_obj_c.c` and `tobj_tess.c` into
+The loader is not header-only: compile `src/tiny_obj_c.c` and `src/tobj_tess.c` into
 your project, or build with CMake (options `TINYOBJLOADER_C_ENABLE_FILE_IO` /
 `MMAP` / `SIMD` / `MULTITHREADING`).
 
@@ -112,8 +112,8 @@ your project, or build with CMake (options `TINYOBJLOADER_C_ENABLE_FILE_IO` /
 For C projects (and freestanding / embedded use) the repository ships a
 from-scratch **pure C11** loader:
 
-* `tiny_obj_c.h` / `tiny_obj_c.c` — the loader (not header-only).
-* `tobj_tess.h` / `tobj_tess.c` — a standalone, reusable robust polygon
+* `src/tiny_obj_c.h` / `src/tiny_obj_c.c` — the loader (not header-only).
+* `src/tobj_tess.h` / `src/tobj_tess.c` — a standalone, reusable robust polygon
   tessellation library.
 
 Properties:
@@ -185,7 +185,7 @@ the npm module `tinyobj`:
   JavaScript as `Float32Array` / `Uint32Array` heap views.
 * `web/js/` — the ESM wrapper (`initTinyObj()`, `parse()`, `dispose()`) plus
   TypeScript declarations.
-* `web/build.sh` — `emcc -std=c11` build of `tiny_obj_c.c`, `tobj_tess.c` and the
+* `web/build.sh` — `emcc -std=c11` build of `src/tiny_obj_c.c`, `src/tobj_tess.c` and the
   shim into `web/dist/tinyobj.{js,wasm}`.
 * `web/demo/` — a Three.js viewer: drop an `.obj`, a whole folder, or images;
   textured/shaded rendering with a material-parameter panel.

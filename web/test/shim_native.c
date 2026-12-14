@@ -2,8 +2,8 @@
  * shim_native.c -- native oracle for web/src/tobj_wasm.c (no emscripten).
  *
  * Compile from web/:
- *   cc -std=c11 -Wall -Wextra -I./src -I.. \
- *      test/shim_native.c src/tobj_wasm.c ../tiny_obj_c.c ../tobj_tess.c \
+ *   cc -std=c11 -Wall -Wextra -I./src -I../src \
+ *      test/shim_native.c src/tobj_wasm.c ../src/tiny_obj_c.c ../src/tobj_tess.c \
  *      -lm -o /tmp/tobj_wasm_native
  *
  * Runs from the repo root (paths below are relative to it) and checks the

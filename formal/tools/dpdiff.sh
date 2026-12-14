@@ -12,7 +12,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/dpdiff.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 (cd "$here" && lake build dpdiff >/dev/null)
-${CC:-cc} -std=c11 -O1 -I"$root" -o "$tmp/dp_dump" "$root/tests/dp_dump.c" "$root/tobj_tess.c" -lm
+${CC:-cc} -std=c11 -O1 -I"$root/src" -o "$tmp/dp_dump" "$root/tests/dp_dump.c" "$root/src/tobj_tess.c" -lm
 "$tmp/dp_dump" gen "${1:-20000}" >"$tmp/in"
 "$tmp/dp_dump" <"$tmp/in" >"$tmp/c"
 "$here/.lake/build/bin/dpdiff" <"$tmp/in" >"$tmp/lean"

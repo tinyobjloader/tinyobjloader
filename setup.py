@@ -21,12 +21,12 @@ SOURCES = [
     "python/src/tobj_python.c",
     # The C11 loader and its sidecars. The .inc files are included by these
     # translation units and must not be compiled on their own.
-    "tiny_obj_c.c",
-    "tobj_tess.c",
-    "tobj_subd.c",
-    "tobj_skel.c",
-    "tobj_mtlx.c",
-    "tobj_write.c",
+    "src/tiny_obj_c.c",
+    "src/tobj_tess.c",
+    "src/tobj_subd.c",
+    "src/tobj_skel.c",
+    "src/tobj_mtlx.c",
+    "src/tobj_write.c",
 ]
 
 FREE_THREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
@@ -70,7 +70,7 @@ ext_modules = [
     Extension(
         "tinyobjloader._core",
         sources=SOURCES,
-        include_dirs=[".", "python/src"],
+        include_dirs=["src", "python/src"],
         define_macros=define_macros,
         extra_compile_args=extra_compile_args,
         extra_link_args=extra_link_args,

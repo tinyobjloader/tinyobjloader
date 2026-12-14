@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../tobj_mtlx.h"
+#include "../src/tobj_mtlx.h"
 
 /* 0 = round-trips, 1 = mismatch, -1 = allocation failure */
 int tobj_mtlx_roundtrip_check(const char *text, size_t len) {

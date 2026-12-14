@@ -2,8 +2,8 @@
  * fuzz_tobj_phys.c -- libFuzzer/AFL entry for the physics sidecar reader.
  *
  * Build (libFuzzer):
- *   clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I.. \
- *     fuzz_tobj_phys.c ../tobj_phys.c ../tiny_obj_c.c ../tobj_tess.c -lm \
+ *   clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer -I../src \
+ *     fuzz_tobj_phys.c ../src/tobj_phys.c ../src/tiny_obj_c.c ../src/tobj_tess.c -lm \
  *     -o fuzz_tobj_phys
  * Run with the seed corpus:
  *   ./fuzz_tobj_phys corpus/phys

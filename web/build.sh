@@ -5,7 +5,7 @@
 #   ./build.sh            release (-O3)
 #   ./build.sh --debug    unoptimized with assertions
 #
-# Requires emcc (Emscripten) in PATH. Pure C11 only: tiny_obj_c.c + tobj_tess.c
+# Requires emcc (Emscripten) in PATH. Pure C11 only: src/tiny_obj_c.c + src/tobj_tess.c
 # plus the hand-written binding shim. No embind, no C++.
 # Threads are off: static hosts (e.g. GitHub Pages) cannot set the COOP/COEP
 # headers that SharedArrayBuffer-based pthreads require.
@@ -44,8 +44,8 @@ exports="$exports]"
 mkdir -p dist
 # shellcheck disable=SC2086 # $OPT is a flag list
 emcc -std=c11 $OPT \
-  -I "$root" -I src \
-  "$root/tiny_obj_c.c" "$root/tobj_tess.c" src/tobj_wasm.c \
+  -I "$root/src" -I src \
+  "$root/src/tiny_obj_c.c" "$root/src/tobj_tess.c" src/tobj_wasm.c \
   -o dist/tinyobj.js \
   --no-entry \
   -sMODULARIZE=1 \

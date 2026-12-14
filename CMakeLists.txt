@@ -33,15 +33,15 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 add_library(tinyobjloader_c
-  ${CMAKE_CURRENT_SOURCE_DIR}/tiny_obj_c.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/tobj_tess.c)
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/tiny_obj_c.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/tobj_tess.c)
 add_sanitizers(tinyobjloader_c)
 target_include_directories(tinyobjloader_c PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
   $<INSTALL_INTERFACE:${TINYOBJLOADER_INCLUDE_DIR}>)
 
 if(TINYOBJLOADER_BUILD_PHYS_LIBRARY)
-  add_library(tinyobjloader_phys tobj_phys.c)
+  add_library(tinyobjloader_phys src/tobj_phys.c)
   target_link_libraries(tinyobjloader_phys PUBLIC tinyobjloader_c)
   if(UNIX)
     target_link_libraries(tinyobjloader_phys PUBLIC m)
@@ -50,11 +50,11 @@ if(TINYOBJLOADER_BUILD_PHYS_LIBRARY)
   install(TARGETS tinyobjloader_phys
     EXPORT ${PROJECT_NAME}-targets
     DESTINATION ${TINYOBJLOADER_LIBRARY_DIR})
-  install(FILES tobj_phys.h DESTINATION ${TINYOBJLOADER_INCLUDE_DIR})
+  install(FILES src/tobj_phys.h DESTINATION ${TINYOBJLOADER_INCLUDE_DIR})
 endif()
 
 if(TINYOBJLOADER_BUILD_REFINE_LIBRARY)
-  add_library(tinyobjloader_refine tobj_refine.c)
+  add_library(tinyobjloader_refine src/tobj_refine.c)
   target_link_libraries(tinyobjloader_refine PUBLIC tinyobjloader_c)
   if(UNIX)
     target_link_libraries(tinyobjloader_refine PUBLIC m)
@@ -63,7 +63,7 @@ if(TINYOBJLOADER_BUILD_REFINE_LIBRARY)
   install(TARGETS tinyobjloader_refine
     EXPORT ${PROJECT_NAME}-targets
     DESTINATION ${TINYOBJLOADER_LIBRARY_DIR})
-  install(FILES tobj_refine.h DESTINATION ${TINYOBJLOADER_INCLUDE_DIR})
+  install(FILES src/tobj_refine.h DESTINATION ${TINYOBJLOADER_INCLUDE_DIR})
 endif()
 
 if(TINYOBJLOADER_C_ENABLE_FILE_IO)
@@ -85,8 +85,8 @@ install(TARGETS tinyobjloader_c
   EXPORT ${PROJECT_NAME}-targets
   DESTINATION ${TINYOBJLOADER_LIBRARY_DIR})
 install(FILES
-  tiny_obj_c.h tiny_obj_c_pub.inc tiny_obj_c_impl.inc
-  tobj_tess.h tobj_tess_pub.inc tobj_tess_impl.inc
+  src/tiny_obj_c.h src/tiny_obj_c_pub.inc src/tiny_obj_c_impl.inc
+  src/tobj_tess.h src/tobj_tess_pub.inc src/tobj_tess_impl.inc
   DESTINATION ${TINYOBJLOADER_INCLUDE_DIR})
 
 if(TINYOBJLOADER_C_BUILD_TESTS)
@@ -94,8 +94,8 @@ if(TINYOBJLOADER_C_BUILD_TESTS)
   target_link_libraries(tester_c tinyobjloader_c)
   target_compile_definitions(tester_c PRIVATE TOBJ_ENABLE_FILE_IO)
   add_executable(tess_tester tests/tess_tester.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/tobj_tess.c)
-  target_include_directories(tess_tester PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tobj_tess.c)
+  target_include_directories(tess_tester PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   if(UNIX)
     target_link_libraries(tester_c m)
     target_link_libraries(tess_tester m)

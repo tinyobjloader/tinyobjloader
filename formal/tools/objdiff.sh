@@ -9,8 +9,8 @@ tmp=${TMPDIR:-/tmp}/objdiff.$$
 mkdir -p "$tmp"
 trap 'rm -rf "$tmp"' EXIT
 (cd "$here" && lake build objdiff >/dev/null)
-cc -std=c11 -O1 -I"$root" -DTOBJ_ENABLE_FILE_IO "$root/tests/obj_dump.c" \
-   "$root/tiny_obj_c.c" "$root/tobj_tess.c" -lm -o "$tmp/obj_dump"
+cc -std=c11 -O1 -I"$root/src" -DTOBJ_ENABLE_FILE_IO "$root/tests/obj_dump.c" \
+   "$root/src/tiny_obj_c.c" "$root/src/tobj_tess.c" -lm -o "$tmp/obj_dump"
 [ $# -gt 0 ] || set -- "$root"/models/*.obj
 pass=0; fail=0; skip=0
 for f in "$@"; do

@@ -3,8 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../tiny_obj_c.h"
-#include "../tobj_mtlx.h"
+#include "../src/tiny_obj_c.h"
+#include "../src/tobj_mtlx.h"
 
 static char *slurp(const char *p, size_t *n) {
   FILE *f = fopen(p, "rb");

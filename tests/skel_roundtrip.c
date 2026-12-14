@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../tobj_skel.h"
+#include "../src/tobj_skel.h"
 
 /* Lines of `text` (NUL-separated in a copy); skel lines and the vw bound. */
 static int collect(char *copy, size_t len, const char ***lines, size_t *n, long *max_id) {

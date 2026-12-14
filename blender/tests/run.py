@@ -34,9 +34,9 @@ def check(cond, msg):
 
 def build_tools():
     tools = {}
-    for name, srcs in (("subd_dump", ["tests/subd_dump.c", "tobj_subd.c"]),
-                       ("mtlx_dump", ["tests/mtlx_dump.c", "tobj_mtlx.c"]),
-                       ("skel_dump", ["tests/skel_dump.c", "tobj_skel.c"])):
+    for name, srcs in (("subd_dump", ["tests/subd_dump.c", "src/tobj_subd.c"]),
+                       ("mtlx_dump", ["tests/mtlx_dump.c", "src/tobj_mtlx.c"]),
+                       ("skel_dump", ["tests/skel_dump.c", "src/tobj_skel.c"])):
         exe = os.path.join(WORK, name)
         subprocess.run(["cc", "-std=c11", "-O1", "-o", exe] + [os.path.join(ROOT, s) for s in srcs],
                        check=True)

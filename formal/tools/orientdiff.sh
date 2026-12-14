@@ -12,7 +12,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/orientdiff.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 (cd "$here" && lake build orientsign >/dev/null)
-${CC:-cc} -std=c11 -O1 -I"$root" -o "$tmp/orient_dump" "$root/tests/orient_dump.c" -lm
+${CC:-cc} -std=c11 -O1 -I"$root/src" -o "$tmp/orient_dump" "$root/tests/orient_dump.c" -lm
 "$tmp/orient_dump" >"$tmp/in"
 "$tmp/orient_dump" sign <"$tmp/in" >"$tmp/c"
 "$here/.lake/build/bin/orientsign" <"$tmp/in" >"$tmp/lean"

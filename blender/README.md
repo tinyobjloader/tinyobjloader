@@ -3,9 +3,9 @@
 `io_scene_obj_ext` imports and exports `.obj`/`.mtl` with three tinyobjloader
 extensions:
 
-- [subd-obj.md](../subd-obj.md): OpenSubdiv subdivision tags (`t` lines).
-- [mtlx-mtl.md](../mtlx-mtl.md): MaterialX node graphs (`mtlx_*` lines).
-- [skel-obj.md](../skel-obj.md): skeletons for the `vw` skin weights
+- [subd-obj.md](../doc/subd-obj.md): OpenSubdiv subdivision tags (`t` lines).
+- [mtlx-mtl.md](../doc/mtlx-mtl.md): MaterialX node graphs (`mtlx_*` lines).
+- [skel-obj.md](../doc/skel-obj.md): skeletons for the `vw` skin weights
   (`skel_*` lines), with an optional `.fbx` sidecar for the animation.
 
 It is pure Python (tested with Blender 5.3). `subd.py`, `mtlx.py` and

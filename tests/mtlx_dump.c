@@ -1,7 +1,7 @@
 /* Print tobj_mtlx_dump for one .mtl file (C side of the Lean differential). */
 #include <stdio.h>
 #include <stdlib.h>
-#include "../tobj_mtlx.h"
+#include "../src/tobj_mtlx.h"
 
 int main(int argc, char **argv) {
   if (argc != 2) {

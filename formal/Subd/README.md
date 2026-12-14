@@ -1,6 +1,6 @@
 # formal/Subd — subdivision-surface tags in .obj
 
-Lean 4 model of [`subd-obj.md`](../../subd-obj.md). It is the normative
+Lean 4 model of [`subd-obj.md`](../../doc/subd-obj.md). It is the normative
 specification; `tobj_subd.c` mirrors it definition by definition.
 No dependencies beyond the Lean core (toolchain in `lean-toolchain`).
 

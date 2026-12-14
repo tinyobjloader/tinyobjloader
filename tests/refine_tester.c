@@ -2,8 +2,8 @@
  * refine_tester.c -- tobj_refine. Run from tests/:
  *   make check_refine
  */
-#include "../tobj_refine.h"
-#include "../tobj_tess.h"
+#include "../src/tobj_refine.h"
+#include "../src/tobj_tess.h"
 
 #include <math.h>
 #include <stdio.h>

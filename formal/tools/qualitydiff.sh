@@ -12,7 +12,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/qualitydiff.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 (cd "$here" && lake build qualitycheck >/dev/null)
-${CC:-cc} -std=c11 -O1 -I"$root" -o "$tmp/quality_dump" "$root/tests/quality_dump.c" "$root/tobj_tess.c" -lm
+${CC:-cc} -std=c11 -O1 -I"$root/src" -o "$tmp/quality_dump" "$root/tests/quality_dump.c" "$root/src/tobj_tess.c" -lm
 "$tmp/quality_dump" gen "${1:-3000}" >"$tmp/in"
 for q in shape quad; do
   "$tmp/quality_dump" $q <"$tmp/in" >"$tmp/out"

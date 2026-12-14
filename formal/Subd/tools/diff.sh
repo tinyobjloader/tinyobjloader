@@ -6,7 +6,7 @@ n=${1:-500}; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 lean="$here/.lake/build/bin/subdobj"
 cbin="$tmp/subd_dump"
 ${CC:-cc} -std=c11 -O1 -g -Wall -Wextra -Werror ${SAN:--fsanitize=address,undefined} \
-  -o "$cbin" "$root/tests/subd_dump.c" "$root/tobj_subd.c"
+  -o "$cbin" "$root/tests/subd_dump.c" "$root/src/tobj_subd.c"
 fail=0; ok=0; acc=0
 check() {
   "$lean" "$1" > "$tmp/l"; "$cbin" "$1" > "$tmp/c"

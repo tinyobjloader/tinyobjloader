@@ -6,7 +6,7 @@ n=${1:-500}; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 lean="$here/.lake/build/bin/mtlxmtl"
 cbin="$tmp/mtlx_dump"
 ${CC:-cc} -std=c11 -O1 -g -Wall -Wextra -Werror ${SAN:--fsanitize=address,undefined} \
-  -o "$cbin" "$root/tests/mtlx_dump.c" "$root/tobj_mtlx.c"
+  -o "$cbin" "$root/tests/mtlx_dump.c" "$root/src/tobj_mtlx.c"
 fail=0; ok=0; acc=0
 check() {
   "$lean" "$1" > "$tmp/l" ; "$cbin" "$1" > "$tmp/c"

@@ -25,7 +25,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 INCLUDE_DIRS = []
-SRC = os.path.join(ROOT, "tiny_obj_verified.c")
+SRC = os.path.join(ROOT, "src", "tiny_obj_verified.c")
 OUT = os.path.join(ROOT, "formal", "Obj", "C", "Gen.lean")
 CLANG = os.environ.get("CLANG", "clang")
 TARGET = "x86_64-linux-gnu"
@@ -853,7 +853,7 @@ class Layout:
                     f.write(f'    printf("%zu\\n", (size_t){q});\n')
                 f.write("    return 0;\n}\n")
             subprocess.check_call([CLANG, f"--target={TARGET}", "-std=c11", "-w",
-                                   f"-I{ROOT}", *INCLUDE_DIRS, "-o", exe, c])
+                                   f"-I{ROOT}/src", *INCLUDE_DIRS, "-o", exe, c])
             vals = subprocess.check_output([exe]).decode().split()
         self.results = dict(zip(self.queries, (int(v) for v in vals)))
 
@@ -867,7 +867,7 @@ def load_ast():
          # MiniC model treats `bin .mul`/`.add` as two separate roundings;
          # fusing is then an explicit, modelled `(.fma ...)` only.
          "-ffp-contract=off",
-         f"--target={TARGET}", f"-I{ROOT}", *INCLUDE_DIRS, SRC], stderr=subprocess.DEVNULL)
+         f"--target={TARGET}", f"-I{ROOT}/src", *INCLUDE_DIRS, SRC], stderr=subprocess.DEVNULL)
     return json.loads(out)
 
 

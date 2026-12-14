@@ -14,7 +14,7 @@
  *
  * Build (libFuzzer):
  *   clang -std=c11 -g -O1 -fsanitize=address,undefined,fuzzer \
- *     -I.. -o fuzz_tobj_tess fuzz_tobj_tess.c ../tobj_tess.c
+ *     -I../src -o fuzz_tobj_tess fuzz_tobj_tess.c ../src/tobj_tess.c
  */
 #include "tobj_tess.h"
 

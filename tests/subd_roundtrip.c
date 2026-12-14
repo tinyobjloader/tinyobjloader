@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../tobj_subd.h"
+#include "../src/tobj_subd.h"
 
 /* 0 = round-trips, 1 = mismatch, -1 = allocation failure */
 int tobj_subd_roundtrip_check(const char *text, size_t len) {
